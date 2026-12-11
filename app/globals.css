@@ -1877,5 +1877,40 @@ html:not(.dark) body .dynamic-page-content .ips-director-closing-main,
   }
 }
 
+/* Page Loader Animations */
+@keyframes loader-shimmer {
+  0% {
+    transform: translateX(-150%) rotate(25deg);
+  }
+  100% {
+    transform: translateX(250%) rotate(25deg);
+  }
+}
+
+@keyframes indeterminate-bar {
+  0% {
+    left: -35%;
+    width: 35%;
+  }
+  50% {
+    left: 25%;
+    width: 55%;
+  }
+  100% {
+    left: 100%;
+    width: 35%;
+  }
+}
+
+.animate-loader-shimmer {
+  animation: loader-shimmer 2.5s ease-in-out infinite;
+}
+
+.animate-indeterminate-bar {
+  position: absolute;
+  animation: indeterminate-bar 1.8s cubic-bezier(0.4, 0, 0.2, 1) infinite;
+}
+
+
 
 

@@ -251,6 +251,10 @@ export function formatValue(field: string, value: unknown, item?: RecordItem, al
   }
   if (value === null || value === undefined || value === "") return "—";
 
+  if (field === "key" && (value === "site_datasource" || String(value).toLowerCase() === "site_datasource")) {
+    return "Home";
+  }
+
   if (field === "name" && item?.message && typeof item.message === "string") {
     const studentMatch = item.message.match(/STUDENT DETAILS:\s*[\r\n]+Name:\s*([^\r\n]+)/i);
     if (studentMatch && studentMatch[1]) {

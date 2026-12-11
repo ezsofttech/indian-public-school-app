@@ -83,6 +83,9 @@ export function RecordDialog({
       if (resource.key === "gallery" && key === "eventType" && !val) {
         val = "Events";
       }
+      if (resource.key === "news" && key === "status" && !val) {
+        val = record?.isPublished === true ? "Active" : "Inactive";
+      }
       return [key, val];
     })
   );
@@ -109,6 +112,7 @@ export function RecordDialog({
     step: "preparing",
   });
   const [galleryPickerField, setGalleryPickerField] = useState<string | null>(null);
+  const isGalleryResource = resource.key === "gallery";
 
   // Clean up blob URLs on unmount
   React.useEffect(() => {
@@ -503,9 +507,9 @@ export function RecordDialog({
             .map(([field, type]) => {
             const required = isRequiredField(field, resource.key, Boolean(record));
             return (
-              <div key={field} className={type === "textarea" || type === "file" || type === "richtext" || field === "role" || field === "targetUrl" || field === "redirectUrl" || field === "linkUrl" ? "sm:col-span-2" : ""}>
+              <div key={field} className={type === "textarea" || type === "file" || type === "richtext" || field === "role" || field === "targetUrl" || field === "redirectUrl" || field === "linkUrl" || (isGalleryResource && field === "eventName") ? "sm:col-span-2" : ""}>
                 <span className="mb-1.5 block text-xs font-bold uppercase tracking-wider text-slate-500">
-                  {titleCase(field)}
+                  {isGalleryResource && field === "fileUrl" ? "Media Files" : titleCase(field)}
                   {required && <span className="ml-1 font-bold text-red-500" title="Required field">*</span>}
                 </span>
                 {type === "file" ? (
@@ -530,18 +534,22 @@ export function RecordDialog({
 
                     return (
                       <div className="space-y-3">
-                        {/* Readonly / Disabled Path Input Displaying Current Asset URL with Icon-Only Controls */}
+                        {/* Readonly / Disabled Path Input Displaying Current Asset URL with Upload Controls */}
                         <div className="flex items-center gap-2">
                           <input
                             type="text"
                             disabled
                             readOnly
                             value={displayVal}
-                            placeholder={`No ${titleCase(field)} attached`}
+                            placeholder={
+                              isGalleryResource
+                                ? "No media files selected — upload images, videos, or documents"
+                                : `No ${titleCase(field)} attached`
+                            }
                             className="flex-1 min-w-0 rounded-xl border border-slate-200 bg-slate-100/90 px-3.5 py-2.5 text-xs font-mono text-slate-600 outline-none cursor-not-allowed select-all shadow-2xs"
                           />
 
-                          {/* Upload Button - Icon Only */}
+                          {/* Upload Button */}
                           <label
                             title={
                               uploading === field
@@ -550,12 +558,21 @@ export function RecordDialog({
                                 ? `Choose ${titleCase(field)} (Multiple Supported)`
                                 : `Choose ${titleCase(field)} from computer`
                             }
-                            className="inline-flex h-9.5 w-9.5 shrink-0 cursor-pointer items-center justify-center rounded-xl bg-[#1a5d9c] text-white hover:bg-[#102a4c] transition shadow-2xs"
+                            className={
+                              isGalleryResource
+                                ? "inline-flex h-9.5 shrink-0 cursor-pointer items-center justify-center gap-2 rounded-xl bg-[#1a5d9c] px-4 text-xs font-bold text-white hover:bg-[#102a4c] transition shadow-2xs"
+                                : "inline-flex h-9.5 w-9.5 shrink-0 cursor-pointer items-center justify-center rounded-xl bg-[#1a5d9c] text-white hover:bg-[#102a4c] transition shadow-2xs"
+                            }
                           >
                             {uploading === field ? (
                               <LoaderCircle size={16} className="animate-spin" />
                             ) : (
                               <UploadCloud size={16} />
+                            )}
+                            {isGalleryResource && (
+                              <span>
+                                {fileUrls.length > 0 || pendingItems.length > 0 ? "Add Files" : "Upload Files"}
+                              </span>
                             )}
                             <input
                               type="file"
@@ -578,15 +595,17 @@ export function RecordDialog({
                             />
                           </label>
 
-                          {/* Gallery Picker Button - Icon Only */}
-                          <button
-                            type="button"
-                            onClick={() => setGalleryPickerField(field)}
-                            title="Pick from Cloudinary Gallery"
-                            className="inline-flex h-9.5 w-9.5 shrink-0 items-center justify-center rounded-xl border border-slate-200 bg-white text-slate-600 hover:bg-slate-50 transition shadow-2xs cursor-pointer"
-                          >
-                            <ImageIcon size={16} className="text-amber-500" />
-                          </button>
+                          {/* Gallery Picker Button - Icon Only (hidden when editing Gallery itself to prevent duplicate records) */}
+                          {!isGalleryResource && (
+                            <button
+                              type="button"
+                              onClick={() => setGalleryPickerField(field)}
+                              title="Pick from Cloudinary Gallery"
+                              className="inline-flex h-9.5 w-9.5 shrink-0 items-center justify-center rounded-xl border border-slate-200 bg-white text-slate-600 hover:bg-slate-50 transition shadow-2xs cursor-pointer"
+                            >
+                              <ImageIcon size={16} className="text-amber-500" />
+                            </button>
+                          )}
 
                           {/* Clear Button - Icon Only */}
                           {(fileUrls.length > 0 || pendingItems.length > 0) && (
@@ -1175,14 +1194,16 @@ export function RecordDialog({
                               className="hidden"
                             />
                           </label>
-                          <button
-                            type="button"
-                            onClick={() => setGalleryPickerField(field)}
-                            title="Pick from Cloudinary Gallery"
-                            className="inline-flex h-9.5 w-9.5 items-center justify-center shrink-0 rounded-xl border border-slate-200 bg-white text-slate-700 hover:bg-slate-50 transition cursor-pointer shadow-2xs"
-                          >
-                            <ImageIcon size={15} className="text-amber-500" />
-                          </button>
+                          {!isGalleryResource && (
+                            <button
+                              type="button"
+                              onClick={() => setGalleryPickerField(field)}
+                              title="Pick from Cloudinary Gallery"
+                              className="inline-flex h-9.5 w-9.5 items-center justify-center shrink-0 rounded-xl border border-slate-200 bg-white text-slate-700 hover:bg-slate-50 transition cursor-pointer shadow-2xs"
+                            >
+                              <ImageIcon size={15} className="text-amber-500" />
+                            </button>
+                          )}
                         </div>
 
                         {pendingFiles[field] && pendingFiles[field].length > 0 && (
@@ -1259,36 +1280,38 @@ export function RecordDialog({
         </div>
       </form>
 
-      <CloudinaryGalleryModal
-        isOpen={Boolean(galleryPickerField)}
-        onClose={() => setGalleryPickerField(null)}
-        onSelectImage={(url) => {
-          if (galleryPickerField) {
-            if (pendingFiles[galleryPickerField]) {
-              pendingFiles[galleryPickerField].forEach((item) => {
-                if (item.previewUrl && item.previewUrl.startsWith("blob:")) {
-                  URL.revokeObjectURL(item.previewUrl);
-                }
-              });
-              setPendingFiles((prev) => ({ ...prev, [galleryPickerField]: [] }));
+      {!isGalleryResource && (
+        <CloudinaryGalleryModal
+          isOpen={Boolean(galleryPickerField)}
+          onClose={() => setGalleryPickerField(null)}
+          onSelectImage={(url) => {
+            if (galleryPickerField) {
+              if (pendingFiles[galleryPickerField]) {
+                pendingFiles[galleryPickerField].forEach((item) => {
+                  if (item.previewUrl && item.previewUrl.startsWith("blob:")) {
+                    URL.revokeObjectURL(item.previewUrl);
+                  }
+                });
+                setPendingFiles((prev) => ({ ...prev, [galleryPickerField]: [] }));
+              }
+              const isMulti =
+                galleryPickerField === "document" ||
+                galleryPickerField === "fileUrl" ||
+                Array.isArray(values[galleryPickerField]);
+              if (isMulti) {
+                const currentList = Array.isArray(values[galleryPickerField])
+                  ? (values[galleryPickerField] as string[])
+                  : typeof values[galleryPickerField] === "string" && values[galleryPickerField]
+                  ? [values[galleryPickerField] as string]
+                  : [];
+                setValue(galleryPickerField, [...currentList, url]);
+              } else {
+                setValue(galleryPickerField, url);
+              }
             }
-            const isMulti =
-              galleryPickerField === "document" ||
-              galleryPickerField === "fileUrl" ||
-              Array.isArray(values[galleryPickerField]);
-            if (isMulti) {
-              const currentList = Array.isArray(values[galleryPickerField])
-                ? (values[galleryPickerField] as string[])
-                : typeof values[galleryPickerField] === "string" && values[galleryPickerField]
-                ? [values[galleryPickerField] as string]
-                : [];
-              setValue(galleryPickerField, [...currentList, url]);
-            } else {
-              setValue(galleryPickerField, url);
-            }
-          }
-        }}
-      />
+          }}
+        />
+      )}
     </div>
   );
 }

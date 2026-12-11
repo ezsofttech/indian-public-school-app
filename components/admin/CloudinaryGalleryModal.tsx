@@ -24,7 +24,7 @@ import {
 } from "lucide-react";
 import http from "@/lib/http";
 import { getOptionalApi, unwrapCollection, API_URL } from "@/lib/api-client";
-import { getAssetUrl, getMediaDeliveryPreset, setMediaDeliveryPreset } from "@/lib/utils";
+import { getAssetUrl, getCanonicalAssetKey, getMediaDeliveryPreset, setMediaDeliveryPreset } from "@/lib/utils";
 import { ImageStudioModal } from "./ImageStudioModal";
 import { FileViewerModal } from "@/components/ui/FileViewerModal";
 import { PdfCanvasThumbnail } from "@/components/ui/PdfCanvasThumbnail";
@@ -416,11 +416,13 @@ export function CloudinaryGalleryModal({
           }
         );
 
-        // Deduplicate by URL
+        // Deduplicate by canonical asset key (unifies relative DB paths and versioned Cloudinary CDN URLs)
         const uniqueMap = new Map<string, MediaItem>();
         fetchedMedia.forEach((item) => {
-          if (item.url && !uniqueMap.has(item.url)) {
-            uniqueMap.set(item.url, item);
+          if (!item.url) return;
+          const dedupKey = getCanonicalAssetKey(item.url) || item.url;
+          if (!uniqueMap.has(dedupKey)) {
+            uniqueMap.set(dedupKey, item);
           }
         });
 
@@ -561,7 +563,10 @@ export function CloudinaryGalleryModal({
         source: "database",
       });
 
-      setMediaList((prev) => [newItem, ...prev]);
+      setMediaList((prev) => {
+        const newKey = getCanonicalAssetKey(url) || url;
+        return [newItem, ...prev.filter((m) => (getCanonicalAssetKey(m.url) || m.url) !== newKey)];
+      });
       setSelectedUrl(url);
 
       setUploadStatus((prev) => ({

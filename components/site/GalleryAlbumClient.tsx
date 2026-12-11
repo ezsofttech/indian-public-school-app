@@ -696,6 +696,33 @@ export function GalleryAlbumClient({
     setLightboxIndex((prev) => (prev! - 1 + filteredImages.length) % filteredImages.length);
   };
 
+  // Lock background scrolling when modal is open
+  useEffect(() => {
+    if (lightboxIndex !== null) {
+      const originalOverflow = document.body.style.overflow;
+      document.body.style.overflow = "hidden";
+      return () => {
+        document.body.style.overflow = originalOverflow;
+      };
+    }
+  }, [lightboxIndex]);
+
+  // Keyboard navigation for lightbox (Escape, ArrowLeft, ArrowRight)
+  useEffect(() => {
+    if (lightboxIndex === null) return;
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") {
+        setLightboxIndex(null);
+      } else if (e.key === "ArrowLeft") {
+        setLightboxIndex((prev) => (prev !== null ? (prev - 1 + filteredImages.length) % filteredImages.length : null));
+      } else if (e.key === "ArrowRight") {
+        setLightboxIndex((prev) => (prev !== null ? (prev + 1) % filteredImages.length : null));
+      }
+    };
+    window.addEventListener("keydown", handleKeyDown);
+    return () => window.removeEventListener("keydown", handleKeyDown);
+  }, [lightboxIndex, filteredImages.length]);
+
   return (
     <div className="min-h-screen bg-background text-foreground pb-24">
       {/* Signature Indian Public School Hero Banner (Consistent with Dynamic Pages) */}
@@ -1013,24 +1040,24 @@ export function GalleryAlbumClient({
             initial={{ opacity: 0 }}
             animate={{ opacity: 1 }}
             exit={{ opacity: 0 }}
-            className="fixed inset-0 z-[100] flex flex-col items-center justify-between bg-slate-950/95 p-4 backdrop-blur-md"
+            className="fixed inset-0 z-[100] flex flex-col items-center justify-between bg-slate-950/95 p-3 sm:p-4 backdrop-blur-md overflow-hidden select-none"
             onClick={() => setLightboxIndex(null)}
           >
             {/* Top Bar */}
             <div
-              className="flex w-full max-w-6xl items-center justify-between py-2 text-white"
+              className="flex w-full max-w-6xl shrink-0 items-center justify-between py-2 text-white"
               onClick={(e) => e.stopPropagation()}
             >
-              <div className="flex flex-col">
+              <div className="flex flex-col min-w-0 pr-4">
                 <span className="text-xs font-medium text-slate-400">
                   Image {lightboxIndex + 1} of {filteredImages.length}
                 </span>
-                <span className="text-sm font-semibold text-white">
+                <span className="text-sm font-semibold text-white truncate max-w-xs sm:max-w-lg">
                   {filteredImages[lightboxIndex].alt}
                 </span>
               </div>
 
-              <div className="flex items-center gap-3">
+              <div className="flex items-center gap-3 shrink-0">
                 <a
                   href={filteredImages[lightboxIndex].src}
                   target="_blank"
@@ -1043,7 +1070,8 @@ export function GalleryAlbumClient({
                 <button
                   type="button"
                   onClick={() => setLightboxIndex(null)}
-                  className="flex size-9 items-center justify-center rounded-full border border-white/20 text-white transition-colors hover:bg-white/20"
+                  className="flex size-9 items-center justify-center rounded-full border border-white/20 text-white transition-colors hover:bg-white/20 cursor-pointer"
+                  title="Close preview"
                 >
                   <X className="size-5" />
                 </button>
@@ -1052,7 +1080,7 @@ export function GalleryAlbumClient({
 
             {/* Main Lightbox Content with Prev/Next Controls */}
             <div
-              className="relative flex flex-1 w-full max-w-6xl items-center justify-center py-4"
+              className="relative flex flex-1 min-h-0 w-full max-w-6xl items-center justify-center py-2"
               onClick={(e) => e.stopPropagation()}
             >
               {/* Prev Button */}
@@ -1060,32 +1088,35 @@ export function GalleryAlbumClient({
                 <button
                   type="button"
                   onClick={handlePrevLightbox}
-                  className="absolute left-2 z-10 flex size-12 items-center justify-center rounded-full bg-slate-900/80 text-white shadow-lg backdrop-blur-xs transition-transform hover:scale-110 hover:bg-primary"
+                  className="absolute left-2 sm:left-4 z-20 flex size-11 items-center justify-center rounded-full bg-slate-900/80 text-white shadow-lg backdrop-blur-xs transition-transform hover:scale-110 hover:bg-primary cursor-pointer"
+                  title="Previous image"
                 >
                   <ChevronLeft className="size-6" />
                 </button>
               )}
 
               {/* Universal Media Lightbox Preview */}
-              <div className="flex h-full w-full items-center justify-center p-2">
+              <div className="flex h-full w-full min-h-0 items-center justify-center p-1 sm:p-2">
                 <UniversalMedia
                   key={filteredImages[lightboxIndex].src}
                   src={filteredImages[lightboxIndex].src}
                   alt={filteredImages[lightboxIndex].alt}
                   title={filteredImages[lightboxIndex].alt}
+                  objectFit="contain"
                   controls
                   autoPlay
-                  containerClassName="max-h-[78vh] w-auto max-w-full rounded-2xl border border-slate-800 bg-slate-950 shadow-2xl overflow-hidden"
+                  containerClassName="flex items-center justify-center max-h-[70vh] sm:max-h-[72vh] w-auto max-w-full rounded-2xl border border-slate-800 bg-slate-950/80 shadow-2xl overflow-hidden"
+                  className="max-h-[70vh] sm:max-h-[72vh] w-auto max-w-full object-contain"
                 />
               </div>
-
 
               {/* Next Button */}
               {filteredImages.length > 1 && (
                 <button
                   type="button"
                   onClick={handleNextLightbox}
-                  className="absolute right-2 z-10 flex size-12 items-center justify-center rounded-full bg-slate-900/80 text-white shadow-lg backdrop-blur-xs transition-transform hover:scale-110 hover:bg-primary"
+                  className="absolute right-2 sm:right-4 z-20 flex size-11 items-center justify-center rounded-full bg-slate-900/80 text-white shadow-lg backdrop-blur-xs transition-transform hover:scale-110 hover:bg-primary cursor-pointer"
+                  title="Next image"
                 >
                   <ChevronRight className="size-6" />
                 </button>
@@ -1094,14 +1125,14 @@ export function GalleryAlbumClient({
 
             {/* Bottom Caption Bar */}
             <div
-              className="flex w-full max-w-2xl items-center justify-between rounded-xl bg-white/10 px-5 py-3 text-center text-xs text-slate-200 backdrop-blur-md"
+              className="flex w-full max-w-2xl shrink-0 items-center justify-between rounded-xl bg-white/10 px-5 py-2.5 text-center text-xs text-slate-200 backdrop-blur-md shadow-md mt-1"
               onClick={(e) => e.stopPropagation()}
             >
-              <div>
+              <div className="truncate mr-3">
                 <span className="font-semibold text-gold">Category: </span>
                 {filteredImages[lightboxIndex].category}
               </div>
-              <div>
+              <div className="truncate">
                 <span className="font-semibold text-gold">Event: </span>
                 {cleanEventTitle(filteredImages[lightboxIndex].eventName || filteredImages[lightboxIndex].alt)}
               </div>

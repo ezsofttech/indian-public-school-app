@@ -571,7 +571,7 @@ export function HomeLayoutEditorModal({
         {
           key: record?.key || "site_datasource",
           category: record?.category || "Content",
-          description: record?.description || "Full home page layout configuration datasource",
+          description: record?.description || "Home - Full home page layout configuration",
           status: "Active",
           value: finalVal,
         },

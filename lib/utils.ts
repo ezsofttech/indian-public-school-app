@@ -233,9 +233,9 @@ export function getAssetUrl(url?: any): string {
     cleanPath = cleanPath.slice('public/'.length).replace(/^\/+/, '');
   }
 
-  // If path refers to remote cloud folders (Settings, Album, Others, Documents, Logos, Staff, Videos),
+  // If path refers to remote cloud folders (Settings, Album, Others, Documents, Logos, Staff, Student, PressRelease, Videos),
   // map it directly to Cloudinary base URL so it renders properly in preview and production
-  const cloudFolderPrefixes = ['settings/', 'album/', 'others/', 'documents/', 'logos/', 'staff/', 'videos/'];
+  const cloudFolderPrefixes = ['settings/', 'album/', 'others/', 'documents/', 'logos/', 'staff/', 'student/', 'pressrelease/', 'videos/'];
   const lowerPath = cleanPath.toLowerCase();
   const startsWithCloudFolder = cloudFolderPrefixes.some((prefix) => lowerPath.startsWith(prefix));
 

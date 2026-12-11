@@ -27,8 +27,16 @@ export function NewsEvents() {
   const [isPaused, setIsPaused] = useState<boolean>(false);
   const scrollContainerRef = useRef<HTMLDivElement>(null);
 
-  // Map API news records
-  const apiNewsItems: NewsPost[] = (rawNewsList || []).map((item: any, idx: number) => {
+  // Map only active API news records (inactive records must not be shown)
+  const apiNewsItems: NewsPost[] = (rawNewsList || [])
+    .filter((item: any) => {
+      if (!item) return false;
+      const s = String(item.status || "").trim().toLowerCase();
+      if (s === "active") return true;
+      if (s === "inactive") return false;
+      return item.isPublished === true;
+    })
+    .map((item: any, idx: number) => {
     const rawDate = item.createdAt ? new Date(item.createdAt) : undefined;
     const dateStr = rawDate
       ? rawDate.toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" })

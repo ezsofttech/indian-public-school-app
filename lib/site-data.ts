@@ -229,11 +229,17 @@ export async function getSiteData(): Promise<SiteData> {
       : Array.isArray(fallback.reviews)
         ? (fallback.reviews as SiteRecord[])
         : []) as SiteRecord[];
-    const fallbackNews = (staticNews.length > 0
+    const fallbackNews = ((staticNews.length > 0
       ? staticNews
       : Array.isArray(fallback.news)
         ? (fallback.news as SiteRecord[])
-        : []) as SiteRecord[];
+        : []) as SiteRecord[]).filter((item: any) => {
+      if (!item) return false;
+      const s = String(item.status || "").trim().toLowerCase();
+      if (s === "active") return true;
+      if (s === "inactive") return false;
+      return item.isPublished === true;
+    });
 
     return {
       ...fallback,
@@ -263,7 +269,7 @@ export async function getSiteData(): Promise<SiteData> {
     menuItemsResponse,
   ] = await Promise.all([
     getOptionalApi<SiteData | { value?: SiteData; _doc?: { value?: SiteData } }>("/school-settings/datasource"),
-    getOptionalApi<SiteRecord[] | PaginatedData<SiteRecord>>("/news", { limit: 20, page: 1, sortOrder: "desc" }),
+    getOptionalApi<SiteRecord[] | PaginatedData<SiteRecord>>("/news", { limit: 50, page: 1, sortOrder: "desc", status: "Active" }),
     getOptionalApi<SiteRecord[] | PaginatedData<SiteRecord>>("/gallery", { limit: 500, page: 1, sortOrder: "desc" }),
     getOptionalApi<SiteRecord[] | PaginatedData<SiteRecord>>("/reviews", { limit: 50, page: 1, sortOrder: "desc", isApproved: "true" }),
     getOptionalApi<SiteRecord[] | PaginatedData<SiteRecord>>("/menu-items", { publishedOnly: "true" }),
@@ -275,9 +281,16 @@ export async function getSiteData(): Promise<SiteData> {
     : (staticSchoolSettings as unknown as SiteData);
 
   const apiNews = unwrapCollection(newsResponse);
-  const finalNews = apiNews.length > 0
+  const rawNews = apiNews.length > 0
     ? apiNews
     : (staticNews.length > 0 ? (staticNews as SiteRecord[]) : (siteData.news || []));
+  const finalNews = rawNews.filter((item: any) => {
+    if (!item) return false;
+    const s = String(item.status || "").trim().toLowerCase();
+    if (s === "active") return true;
+    if (s === "inactive") return false;
+    return item.isPublished === true;
+  });
 
   const apiGallery = unwrapCollection(galleryResponse);
   const finalGallery = apiGallery.length > 0

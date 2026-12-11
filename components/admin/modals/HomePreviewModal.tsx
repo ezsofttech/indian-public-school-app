@@ -53,9 +53,9 @@ export function HomePreviewModal({
                 <span className="rounded-full bg-emerald-500/20 border border-emerald-500/30 px-2.5 py-0.5 text-[10px] font-bold text-emerald-300 uppercase tracking-wider">
                   Live Layout
                 </span>
-                <h3 className="font-display text-base font-bold text-white">Complete Home Site Layout Preview</h3>
+                <h3 className="font-display text-base font-bold text-white">Complete Home Layout Preview</h3>
               </div>
-              <p className="text-[11px] text-slate-400">Live preview of home site layout &amp; datasource</p>
+              <p className="text-[11px] text-slate-400">Live preview of Home sections and layout</p>
             </div>
           </div>
 
