@@ -31,7 +31,7 @@ import { useAuth } from "@/contexts/auth-context";
 import { HomeHeroTab } from "./home-layout/HomeHeroTab";
 import { HomeQuickCardsTab, CardIconPreview } from "./home-layout/HomeQuickCardsTab";
 import { AnimatePresence } from "motion/react";
-import { CloudinaryGalleryModal } from "@/components/admin/CloudinaryGalleryModal";
+import { CloudinaryGalleryModal, getFileType } from "@/components/admin/CloudinaryGalleryModal";
 import { PopupBannerCard } from "@/components/site/PopupBannerCard";
 import { FileUploadProgressLoader, FileUploadStatus } from "@/components/ui/FileUploadProgressLoader";
 import { getAssetUrl, ensureExternalUrl, formatHref, isExternalUrl, toCleanRelativeAssetPath, validateMultiImageSelection } from "@/lib/utils";
@@ -4680,8 +4680,15 @@ export function HomeLayoutEditorModal({
           setGalleryPickerTarget(null);
           setGalleryPickerCallback(null);
         }}
+        fileTypeFilter={galleryPickerTarget === "introVideo" ? "video" : "image"}
         onSelectImage={(url) => {
           if (url) {
+            if (galleryPickerTarget !== "introVideo" && getFileType(url) !== "image") {
+              setUploadError("Only image files (JPG, PNG, WebP, GIF, SVG) are allowed.");
+              setGalleryPickerTarget(null);
+              setGalleryPickerCallback(null);
+              return;
+            }
             if (galleryPickerCallback) {
               galleryPickerCallback(url);
               setGalleryPickerCallback(null);
