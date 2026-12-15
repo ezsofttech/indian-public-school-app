@@ -17,6 +17,7 @@ import {
   Link as LinkIcon,
   Lock,
   ChevronDown,
+  GripVertical,
 } from "lucide-react";
 import { getAssetUrl, formatHref, validateMultiImageSelection } from "@/lib/utils";
 import { CardIconPreview } from "./HomeQuickCardsTab";
@@ -60,6 +61,9 @@ export function HomeSectionsTab({
   const [sec7ReplaceIdx, setSec7ReplaceIdx] = useState<number | null>(null);
   const [sec7Uploading, setSec7Uploading] = useState<boolean>(false);
   const [sec7UploadError, setSec7UploadError] = useState<string>("");
+  const [sec7DraggedIdx, setSec7DraggedIdx] = useState<number | null>(null);
+  const [sec7DragOverIdx, setSec7DragOverIdx] = useState<number | null>(null);
+  const [sec7InputActiveIdx, setSec7InputActiveIdx] = useState<number | null>(null);
 
   const { webMenuGroups, allMenuUrls } = useMemo(() => {
     const rawMenu = allMenuItems || [];
@@ -1334,7 +1338,7 @@ export function HomeSectionsTab({
                           </span>
                         </label>
                         <p className="text-[11px] text-slate-500 mt-0.5">
-                          Select multiple images from Gallery (images only) or upload from your device. Reorder photos anytime.
+                          Select multiple images from Gallery (images only) or upload from your device. Drag or reorder photos anytime.
                         </p>
                       </div>
 
@@ -1442,10 +1446,52 @@ export function HomeSectionsTab({
                       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
                         {cardsList.map((card, cardIdx) => {
                           const resolved = card.fileUrl ? getAssetUrl(card.fileUrl) || card.fileUrl : "";
+                          const isBeingDragged = sec7DraggedIdx === cardIdx;
+                          const isDragTarget = sec7DragOverIdx === cardIdx && sec7DraggedIdx !== null && sec7DraggedIdx !== cardIdx;
                           return (
                             <div
-                              key={`sec7-card-${cardIdx}`}
-                              className="group relative flex flex-col overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-2xs hover:border-blue-300 hover:shadow-md transition-all"
+                              key={`${card.fileUrl || "card"}-${cardIdx}`}
+                              draggable={sec7InputActiveIdx !== cardIdx}
+                              onDragStart={(e) => {
+                                if (sec7InputActiveIdx === cardIdx) {
+                                  e.preventDefault();
+                                  return;
+                                }
+                                setSec7DraggedIdx(cardIdx);
+                                e.dataTransfer.effectAllowed = "move";
+                                e.dataTransfer.setData("text/plain", String(cardIdx));
+                              }}
+                              onDragOver={(e) => {
+                                e.preventDefault();
+                                e.dataTransfer.dropEffect = "move";
+                                if (sec7DragOverIdx !== cardIdx) {
+                                  setSec7DragOverIdx(cardIdx);
+                                }
+                              }}
+                              onDragLeave={(e) => {
+                                if (!e.currentTarget.contains(e.relatedTarget as Node) && sec7DragOverIdx === cardIdx) {
+                                  setSec7DragOverIdx(null);
+                                }
+                              }}
+                              onDrop={(e) => {
+                                e.preventDefault();
+                                if (sec7DraggedIdx !== null && sec7DraggedIdx !== cardIdx) {
+                                  moveSec7Card(sec7DraggedIdx, cardIdx);
+                                }
+                                setSec7DraggedIdx(null);
+                                setSec7DragOverIdx(null);
+                              }}
+                              onDragEnd={() => {
+                                setSec7DraggedIdx(null);
+                                setSec7DragOverIdx(null);
+                              }}
+                              className={`group relative flex flex-col overflow-hidden rounded-2xl border-2 bg-white transition-all cursor-grab active:cursor-grabbing shadow-2xs ${
+                                isBeingDragged ? "opacity-40 scale-95 border-amber-400" : ""
+                              } ${
+                                isDragTarget
+                                  ? "border-[#1a5d9c] ring-2 ring-[#1a5d9c]/30 shadow-md"
+                                  : "border-slate-200 hover:border-blue-300 hover:shadow-md"
+                              }`}
                             >
                               <div className="relative aspect-[4/3] w-full bg-slate-950 flex items-center justify-center overflow-hidden p-1.5">
                                 {resolved ? (
@@ -1465,30 +1511,37 @@ export function HomeSectionsTab({
                                         e.currentTarget.onerror = null;
                                         e.currentTarget.src = "/assets/Settings/Home/hero-campus.png";
                                       }}
-                                      className="relative z-[1] h-full w-full object-contain transition-transform duration-300 group-hover:scale-[1.03]"
+                                      className="relative z-[1] h-full w-full object-contain pointer-events-none transition-transform duration-300 group-hover:scale-[1.03]"
                                     />
                                   </>
                                 ) : (
-                                  <div className="flex h-full w-full items-center justify-center text-xs text-slate-400">
+                                  <div className="pointer-events-none flex h-full w-full items-center justify-center text-xs text-slate-400">
                                     No image
                                   </div>
                                 )}
                                 <span
-                                  className={`absolute top-2 left-2 z-[2] rounded-full px-2.5 py-0.5 text-[10px] font-extrabold shadow-md ${
+                                  className={`absolute top-2 left-2 z-[2] inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-[10px] font-extrabold shadow-md ${
                                     cardIdx === 0
                                       ? "bg-amber-400 text-slate-950"
                                       : "bg-slate-900/85 text-white border border-white/20"
                                   }`}
                                 >
-                                  {cardIdx === 0 ? "Photo 1 (First)" : `Photo ${cardIdx + 1}`}
+                                  <GripVertical size={10} />
+                                  <span>{cardIdx === 0 ? "Photo 1 (First)" : `Photo ${cardIdx + 1}`}</span>
                                 </span>
                               </div>
 
-                              <div className="p-2.5 border-t border-slate-100 bg-white">
+                              <div
+                                className="p-2.5 border-t border-slate-100 bg-white"
+                                onMouseEnter={() => setSec7InputActiveIdx(cardIdx)}
+                                onMouseLeave={() => setSec7InputActiveIdx((prev) => (prev === cardIdx ? null : prev))}
+                              >
                                 <input
                                   type="text"
                                   placeholder="Image Caption / Title"
                                   value={card.title || card.heading || ""}
+                                  onFocus={() => setSec7InputActiveIdx(cardIdx)}
+                                  onBlur={() => setSec7InputActiveIdx((prev) => (prev === cardIdx ? null : prev))}
                                   onChange={(e) => {
                                     const sec7 = [...(homeObj["section-7"] || [{}])];
                                     const cards = [...(sec7[0].cardItem || [])];
@@ -1496,7 +1549,7 @@ export function HomeSectionsTab({
                                     sec7[0] = { ...sec7[0], cardItem: cards };
                                     updateHome((prev) => ({ ...prev, "section-7": sec7 }));
                                   }}
-                                  className="w-full rounded-xl border border-slate-200 bg-slate-50/50 px-3 py-1.5 text-xs font-semibold text-slate-800 outline-none focus:border-[#1a5d9c] focus:bg-white"
+                                  className="w-full cursor-text rounded-xl border border-slate-200 bg-slate-50/50 px-3 py-1.5 text-xs font-semibold text-slate-800 outline-none focus:border-[#1a5d9c] focus:bg-white"
                                 />
                               </div>
 
