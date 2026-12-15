@@ -5,7 +5,7 @@ import http from "@/lib/http";
 import Link from "next/link";
 import { Button } from "@/components/ui/button";
 import { cn, formatHref, isExternalUrl } from "@/lib/utils";
-import { buildMenuHierarchy, DEFAULT_LOGO, DEFAULT_SECONDARY_LOGO, getWhatsAppConfig, homeData, imageUrl, isBannerLogoUrl, text } from "@/lib/site-data";
+import { buildMenuHierarchy, DEFAULT_LOGO, getWhatsAppConfig, homeData, imageUrl, isBannerLogoUrl, text } from "@/lib/site-data";
 import { useSiteData } from "@/components/site/SiteDataProvider";
 import { openAdmissionModal } from "@/components/site/AdmissionApplicationModal";
 import { API_URL } from "@/lib/config";
@@ -100,7 +100,6 @@ export function Navbar() {
 
   const [dbMenuItems, setDbMenuItems] = useState<ApiMenuItem[]>(initialMenuItems);
   const [logoError, setLogoError] = useState(false);
-  const [secondaryLogoError, setSecondaryLogoError] = useState(false);
   const [scrolled, setScrolled] = useState(false);
   const [open, setOpen] = useState(false);
   const [expandedMobile, setExpandedMobile] = useState<Record<string, boolean>>({});
@@ -133,9 +132,7 @@ export function Navbar() {
         if (!isMounted) return;
         const payload = res.data?.data ?? res.data;
         const list = Array.isArray(payload) ? payload : Array.isArray(payload?.data) ? payload.data : [];
-        if (list.length > 0) {
-          setDbMenuItems(buildMenuHierarchy(list) as ApiMenuItem[]);
-        }
+        setDbMenuItems(buildMenuHierarchy(list) as ApiMenuItem[]);
       })
       .catch(() => {
         /* Fallback cleanly to siteData hierarchy */
@@ -196,7 +193,9 @@ export function Navbar() {
         href: normalizeHref(text(item.redirectUrl, "/")),
         subItems: [] as NavSubItem[],
       }))
-      : NAV.map((item) => ({ ...item, subItems: [] as NavSubItem[] }));
+      : siteData.backendConnected === false
+        ? NAV.map((item) => ({ ...item, subItems: [] as NavSubItem[] }))
+        : [];
 
   const MAX_VISIBLE_NAV = 8;
   const hasNavOverflow = navigation.length > MAX_VISIBLE_NAV;
@@ -326,18 +325,18 @@ export function Navbar() {
     };
   }, [open]);
 
+  const isBackendConnected = siteData.backendConnected !== false;
   const homeIdentity = (homeData(siteData).identity as Record<string, unknown>) || {};
   const siteLogo = (siteData?.site_logo as Record<string, any>) || {};
   const headerConfig = (homeIdentity.header as Record<string, any>) || (siteData?.header as Record<string, any>) || {};
-  const rawLogoUrl = (siteLogo.logoUrl ? String(siteLogo.logoUrl).trim() : "") || (headerConfig.logoUrl ? String(headerConfig.logoUrl).trim() : "") || DEFAULT_LOGO;
-  const customLogoUrl = imageUrl(rawLogoUrl);
+  const rawLogoUrl =
+    (siteLogo.logoUrl ? String(siteLogo.logoUrl).trim() : "") ||
+    (headerConfig.logoUrl ? String(headerConfig.logoUrl).trim() : "") ||
+    (isBackendConnected ? "" : DEFAULT_LOGO);
+  const customLogoUrl = rawLogoUrl ? imageUrl(rawLogoUrl) : "";
   const isBanner = isBannerLogoUrl(rawLogoUrl);
   const logoTitle = (siteLogo.logoText ? String(siteLogo.logoText).trim() : "") || (headerConfig.logoText ? String(headerConfig.logoText).trim() : "") || "Indian Public School";
   const logoSubtitle = (siteLogo.logoSubText ? String(siteLogo.logoSubText).trim() : "") || (headerConfig.logoSubText ? String(headerConfig.logoSubText).trim() : "") || "Learn · Lead · Inspire";
-
-  const rawSecondaryLogoUrl = (siteLogo.secondaryLogoUrl ? String(siteLogo.secondaryLogoUrl).trim() : "") || (headerConfig.secondaryLogoUrl ? String(headerConfig.secondaryLogoUrl).trim() : "") || DEFAULT_SECONDARY_LOGO;
-  const secondaryLogoUrl = imageUrl(rawSecondaryLogoUrl);
-  const showSecondaryLogo = siteLogo.showSecondaryLogo !== false && headerConfig.showSecondaryLogo !== false;
 
   return (
     <header
@@ -363,7 +362,7 @@ export function Navbar() {
                 alt={logoTitle || "Indian Public School"}
                 onError={(e) => {
                   const target = e.currentTarget;
-                  if (!target.dataset.triedLocal) {
+                  if (!isBackendConnected && !target.dataset.triedLocal) {
                     target.dataset.triedLocal = "true";
                     target.src = "/assets/Settings/Logos/IPSLogo.png";
                   } else {
@@ -386,30 +385,6 @@ export function Navbar() {
               </span>
             )}
           </Link>
-
-          {/* Aakash / Secondary Partner Logo - Temporarily commented out (Preserved for easy restoration)
-          {showSecondaryLogo && secondaryLogoUrl && !secondaryLogoError && (
-            <div className="flex items-center gap-2.5 sm:gap-3 shrink-0">
-              <div className="h-6 sm:h-7 w-[1.5px] bg-border dark:bg-slate-300/80 rounded-full shrink-0" aria-hidden="true" />
-              <Link href="/#about" onClick={(e) => handleNavClick("/#about", e)} className="group flex items-center transition-all hover:opacity-95 shrink-0" title="Aakash Educational Partner / Foundation">
-                <img
-                  src={secondaryLogoUrl}
-                  alt="Aakash Foundation"
-                  onError={(e) => {
-                    const target = e.currentTarget;
-                    if (!target.dataset.triedLocal) {
-                      target.dataset.triedLocal = "true";
-                      target.src = "/assets/Settings/Logos/AakashFoundationLogo.png";
-                    } else {
-                      setSecondaryLogoError(true);
-                    }
-                  }}
-                  className="h-7 sm:h-8 lg:h-9 w-auto max-w-[100px] sm:max-w-[125px] lg:max-w-[145px] object-contain shrink-0 transition-transform duration-300 group-hover:scale-[1.02] drop-shadow-xs"
-                />
-              </Link>
-            </div>
-          )}
-          */}
         </div>
 
         <div onWheel={handleWheel} className="hidden items-center gap-1 xl:flex">

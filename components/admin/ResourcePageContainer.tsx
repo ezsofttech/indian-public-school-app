@@ -28,6 +28,7 @@ import {
   flattenMenuItems,
   isSuperAdminRole,
 } from "./utils/admin.helpers";
+import { buildMenuInheritancePath, slugifyMenuSegment } from "@/lib/site-pages";
 
 export interface ResourcePageContainerProps {
   resourceKey: ResourceKey;
@@ -59,7 +60,7 @@ export function ResourcePageContainer({ resourceKey }: ResourcePageContainerProp
   const fetchSeqRef = useRef<number>(0);
 
   const fetchItems = useCallback(
-    async (q: QueryParamsState = query) => {
+    async (q: QueryParamsState) => {
       if (!currentResource) return;
       const seq = ++fetchSeqRef.current;
       setLoading(true);
@@ -86,16 +87,22 @@ export function ResourcePageContainer({ resourceKey }: ResourcePageContainerProp
 
         if (seq !== fetchSeqRef.current) return;
 
-        const paginated = asPaginatedPayload(res.data);
-        if (paginated && paginated.items.length > 0) {
+        const paginated = asPaginatedPayload(res.data, resourceKey);
+        const hasServerMeta = Boolean(
+          res.data &&
+            typeof res.data === "object" &&
+            "meta" in (res.data as Record<string, unknown>) &&
+            (res.data as Record<string, unknown>).meta,
+        );
+        if (hasServerMeta || paginated.items.length > 0) {
           setItems(paginated.items);
           setMeta(paginated.meta);
         } else {
-          const list = asItems(res.data);
+          const list = asItems(res.data, resourceKey);
           setItems(list);
           setMeta({
-            page: 1,
-            limit: list.length || 10,
+            page: q.page || 1,
+            limit: q.limit || list.length || 10,
             total: list.length,
             totalPages: 1,
             hasNextPage: false,
@@ -114,14 +121,14 @@ export function ResourcePageContainer({ resourceKey }: ResourcePageContainerProp
         }
       }
     },
-    [currentResource, resourceKey, query, token, showToast],
+    [currentResource, resourceKey, token, showToast],
   );
 
   const fetchExtraContext = useCallback(async () => {
     if (resourceKey === "pages" || resourceKey === "menu-items") {
       try {
         const [pagesRes, menuRes] = await Promise.all([
-          http.get(`${API_URL}/pages`, { params: { isPublished: true, limit: 100 } }),
+          http.get(`${API_URL}/pages/published`),
           http.get(`${API_URL}/menu-items`, { params: { limit: 200 } }),
         ]);
         setPublishedPages(asItems(pagesRes.data));
@@ -133,14 +140,31 @@ export function ResourcePageContainer({ resourceKey }: ResourcePageContainerProp
   }, [resourceKey]);
 
   useEffect(() => {
-    void fetchItems(query);
-    void fetchExtraContext();
-  }, [fetchItems, fetchExtraContext, query]);
+    let active = true;
+    Promise.resolve().then(() => {
+      if (active) {
+        void fetchItems(query);
+      }
+    });
+    return () => {
+      active = false;
+    };
+  }, [fetchItems, query]);
+
+  useEffect(() => {
+    let active = true;
+    Promise.resolve().then(() => {
+      if (active) {
+        void fetchExtraContext();
+      }
+    });
+    return () => {
+      active = false;
+    };
+  }, [fetchExtraContext]);
 
   const handleQueryChange = (patch: Partial<QueryParamsState>) => {
-    const nextQuery = { ...query, ...patch };
-    setQuery(nextQuery);
-    void fetchItems(nextQuery);
+    setQuery((prev) => ({ ...prev, ...patch }));
   };
 
   const handleSave = async (
@@ -171,11 +195,21 @@ export function ResourcePageContainer({ resourceKey }: ResourcePageContainerProp
 
         if (resourceKey === "menu-items") {
           const title = String(payload.title || "").trim();
+          const titleChanged =
+            !editing || title !== String(editing.title || "").trim();
           const slug =
-            String(payload.slug || "").trim() ||
-            title.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "") ||
+            String(payload.slug || (!titleChanged ? editing?.slug : "") || "").trim() ||
+            slugifyMenuSegment(title) ||
             `menu-${Date.now()}`;
           payload.slug = slug;
+          if (!String(payload.targetUrl || "").trim()) {
+            payload.targetUrl = buildMenuInheritancePath({
+              title,
+              slug,
+              parentId: payload.parentId,
+              allMenuItems,
+            });
+          }
           if (editing?.menuId) {
             payload.menuId = String(editing.menuId);
           } else {
@@ -189,9 +223,11 @@ export function ResourcePageContainer({ resourceKey }: ResourcePageContainerProp
 
         if (resourceKey === "pages") {
           const title = String(payload.title || "").trim();
+          const titleChanged =
+            !editing || title !== String(editing.title || "").trim();
           const slug =
-            String(payload.slug || "").trim() ||
-            title.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "") ||
+            String(payload.slug || (!titleChanged ? editing?.slug : "") || "").trim() ||
+            slugifyMenuSegment(title) ||
             `page-${Date.now()}`;
           payload.slug = slug;
           if (!payload.targetUrl || String(payload.targetUrl).trim() === "") {
@@ -257,7 +293,12 @@ export function ResourcePageContainer({ resourceKey }: ResourcePageContainerProp
       return;
     }
 
-    if (!window.confirm(`Delete this ${currentResource.label} item? Associated Cloudinary files will also be removed.`)) {
+    const isAbandoned = Boolean(item.isAbandoned);
+    const confirmMessage = isAbandoned
+      ? `Permanently delete abandoned file "${String(item.eventName || item.title || "this file")}" from Cloudinary? This cannot be undone.`
+      : `Delete this ${currentResource.label} item? Associated Cloudinary files will also be removed.`;
+
+    if (!window.confirm(confirmMessage)) {
       return;
     }
 
@@ -267,14 +308,19 @@ export function ResourcePageContainer({ resourceKey }: ResourcePageContainerProp
     try {
       const path =
         resourceKey === "users"
-          ? `auth/users/${id}`
-          : `${resourcePath[resourceKey]}/${id}`;
+          ? `auth/users/${encodeURIComponent(id)}`
+          : `${resourcePath[resourceKey]}/${encodeURIComponent(id)}`;
 
       await http.delete(`${API_URL}/${path}`, {
         headers: { Authorization: `Bearer ${token}` },
       });
 
-      showToast(`${currentResource.label} item deleted successfully.`, "success");
+      showToast(
+        isAbandoned
+          ? "Abandoned file deleted from Cloudinary."
+          : `${currentResource.label} item deleted successfully.`,
+        "success",
+      );
       await fetchItems(query);
       if (resourceKey === "pages" || resourceKey === "menu-items") {
         void fetchExtraContext();
@@ -290,6 +336,46 @@ export function ResourcePageContainer({ resourceKey }: ResourcePageContainerProp
           : reason.message;
       }
       showToast(msg, "error");
+    } finally {
+      setDeletingId(null);
+    }
+  };
+
+  const handleBulkDelete = async (selectedItems: RecordItem[]) => {
+    if (!currentResource || selectedItems.length === 0) return;
+    if (
+      !window.confirm(
+        `Permanently delete ${selectedItems.length} selected abandoned file(s) from Cloudinary? This cannot be undone.`,
+      )
+    ) {
+      return;
+    }
+
+    let deletedCount = 0;
+    let failedCount = 0;
+
+    try {
+      for (const item of selectedItems) {
+        const id = itemId(item);
+        setDeletingId(id);
+        try {
+          const path = `${resourcePath[resourceKey]}/${encodeURIComponent(id)}`;
+          await http.delete(`${API_URL}/${path}`, {
+            headers: { Authorization: `Bearer ${token}` },
+          });
+          deletedCount++;
+        } catch {
+          failedCount++;
+        }
+      }
+
+      if (deletedCount > 0) {
+        showToast(`Deleted ${deletedCount} abandoned file(s) from Cloudinary.`, "success");
+      }
+      if (failedCount > 0) {
+        showToast(`Failed to delete ${failedCount} file(s).`, "error");
+      }
+      await fetchItems(query);
     } finally {
       setDeletingId(null);
     }
@@ -333,6 +419,7 @@ export function ResourcePageContainer({ resourceKey }: ResourcePageContainerProp
           setFormOpen(true);
         }}
         onDelete={handleDelete}
+        onBulkDelete={handleBulkDelete}
         canCreate={resourceKey !== "reviews" && canUpdateResource(resourceKey)}
         canEdit={canUpdateResource(resourceKey)}
         canDelete={canDeleteResource(resourceKey)}
@@ -373,6 +460,7 @@ export function ResourcePageContainer({ resourceKey }: ResourcePageContainerProp
           }}
           onClearError={() => setFormError("")}
           onSave={handleSave}
+          onSectionSaved={() => void fetchItems(query)}
         />
       )}
     </AdminShell>

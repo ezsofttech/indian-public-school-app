@@ -3,351 +3,48 @@
 import { useMemo, useState, useEffect } from "react";
 import { useSearchParams } from "next/navigation";
 import { AnimatePresence, motion } from "motion/react";
-import { X, Search, Image as ImageIcon, Video, ChevronLeft, ChevronRight, Download, ExternalLink, Filter, LayoutGrid, GraduationCap } from "lucide-react";
+import {
+  X,
+  Image as ImageIcon,
+  Video,
+  ChevronLeft,
+  ChevronRight,
+  ExternalLink,
+  GraduationCap,
+} from "lucide-react";
 import Link from "next/link";
 import { EASE } from "@/lib/motion-presets";
 import { cn, getAssetUrl, getCanonicalAssetKey } from "@/lib/utils";
-import { homeData, imageUrls, imageUrl, text, DEFAULT_HERO_IMAGE } from "@/lib/site-data";
+import { homeData, imageUrls, DEFAULT_HERO_IMAGE } from "@/lib/site-data";
 import { useSiteData } from "@/components/site/SiteDataProvider";
-import { getOptionalApi, unwrapCollection } from "@/lib/api-client";
+import { getOptionalApi, unwrapCollection, type ApiRecord, type PaginatedData } from "@/lib/api-client";
 import { staticGalleryItems } from "@/data/gallery";
-import { UniversalMedia, detectMediaType } from "@/components/ui/UniversalMedia";
-
-type Category =
-  | "All"
-  | "Campus"
-  | "Events"
-  | "Sports"
-  | "Activities"
-  | "Hostel"
-  | "Arts"
-  | "Infrastructure"
-  | "Celebration"
-  | "Academic"
-  | "Banners";
-
-const CATEGORIES: Category[] = [
-  "All",
-  "Campus",
-  "Events",
-  "Sports",
-  "Activities",
-  "Hostel",
-  "Arts",
-  "Infrastructure",
-  "Celebration",
-  "Academic",
-  "Banners",
-];
+import { UniversalMedia } from "@/components/ui/UniversalMedia";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
+import {
+  GALLERY_EVENT_TYPE_OPTIONS,
+  cleanEventTitle,
+  formatEventTypeLabel,
+  isAllowedWebGalleryItem,
+  isImageAssetUrl,
+  matchesGalleryEventType,
+  normalizeDropdownEventType,
+} from "@/lib/gallery-utils";
 
 interface AlbumImage {
   src: string;
   alt: string;
   eventName?: string;
-  category: Category;
-  album: string;
-  directory?: string;
-  directoryName?: string;
+  eventType: string;
   date?: string;
-  source?: "database" | "cloudinary" | "datasource";
+  source?: "database" | "datasource";
 }
-
-const FORBIDDEN_TERMS = [
-  "staff",
-  "staffs",
-  "teacher",
-  "teachers",
-  "faculty",
-  "student",
-  "students",
-  "profile",
-  "profiles",
-  "avatar",
-  "avatars",
-  "press",
-  "pressrelease",
-  "press-release",
-  "press_release",
-  "news release",
-  "media release",
-  "press_doc",
-  "setting",
-  "settings",
-  "school-settings",
-  "school_settings",
-  "assets/settings",
-  "assets/Settings",
-  "review",
-  "reviews",
-  "album/reviews",
-  "others",
-  "other",
-  "/others",
-  "album/others",
-  "assets/others",
-  "visual editor",
-  "visual editor picked",
-  "visual-editor-picked",
-  "visual_editor_picked",
-  "visualeditor",
-  "document",
-  "documents",
-  "/documents",
-  "/document",
-  "documents/general",
-  "documents/admission",
-  "documents/career",
-  "documents/staff",
-  "admissiondocuments",
-  "admission_documents",
-  "assets/documents",
-  "assets/document",
-  "popupbanner",
-  "popup_banner",
-  "popup-banner",
-  "pop-up-banner",
-  "album/popupbanner",
-  "album/home",
-  "album/news",
-];
-
-function isStaffStudentOrPressItem(item: Record<string, unknown>): boolean {
-  if (!item) return false;
-  const type = String(item.eventType || item.type || item.directory || "").toLowerCase().trim();
-  const name = String(item.eventName || item.title || item.name || item.album || "").toLowerCase().trim();
-  const cat = String(item.category || "").toLowerCase().trim();
-  const dir = String(item.directoryName || item.directory || item.folder || "").toLowerCase().trim();
-  const tags = Array.isArray(item.tags)
-    ? item.tags.map((t) => String(t).toLowerCase())
-    : [String(item.tags || "").toLowerCase()];
-
-  if (
-    dir.includes("document") ||
-    type.includes("document") ||
-    cat.includes("document") ||
-    item.mimeType === "application/pdf"
-  ) {
-    return true;
-  }
-
-  const urls = Array.isArray(item.fileUrl)
-    ? item.fileUrl
-    : typeof item.fileUrl === "string"
-      ? [item.fileUrl]
-      : [];
-  if (urls.some((u: any) => typeof u === "string" && (u.toLowerCase().includes("/documents/") || u.toLowerCase().includes("/document/")))) {
-    return true;
-  }
-
-  if (FORBIDDEN_TERMS.some((term) =>
-    type === term || type.includes(`${term}_`) || type.includes(`_${term}`) || type.includes(term) ||
-    cat === term || cat.includes(term) ||
-    dir === term || dir.includes(term)
-  )) {
-    return true;
-  }
-  if (FORBIDDEN_TERMS.some((term) => tags.some((tag) => tag.includes(term)))) return true;
-  if (
-    name.includes("staff photo") ||
-    name.includes("student photo") ||
-    name.includes("staff profile") ||
-    name.includes("student profile") ||
-    name.includes("press release") ||
-    name.includes("press document") ||
-    name.includes("setting") ||
-    name.includes("review") ||
-    name.includes("visual editor") ||
-    name.includes("visual-editor") ||
-    name.includes("visual_editor") ||
-    name.includes("others") ||
-    name.includes("document")
-  ) {
-    return true;
-  }
-  return false;
-}
-
-function isStaffStudentOrPressUrl(url: string): boolean {
-  if (!url) return true;
-  const lower = url.toLowerCase();
-
-  // Exclude non-image file extensions if any
-  if (
-    lower.endsWith(".pdf") ||
-    lower.endsWith(".doc") ||
-    lower.endsWith(".docx") ||
-    lower.endsWith(".mp4") ||
-    lower.endsWith(".xls") ||
-    lower.endsWith(".xlsx") ||
-    lower.endsWith(".ppt") ||
-    lower.endsWith(".pptx") ||
-    lower.endsWith(".txt") ||
-    lower.endsWith(".csv") ||
-    lower.endsWith(".zip") ||
-    lower.includes(".pdf?") ||
-    lower.includes(".doc?") ||
-    lower.includes(".docx?")
-  ) {
-    return true;
-  }
-
-  if (lower.includes("/settings/icons") || lower.includes("settings/icons")) {
-    return true;
-  }
-
-  const forbiddenSubstrings = [
-    "/staff/",
-    "/staffs/",
-    "/student/",
-    "/students/",
-    "/profiles/",
-    "/avatars/",
-    "/press/",
-    "/pressrelease/",
-    "/settings/",
-    "/Settings/",
-    "/assets/settings/",
-    "/assets/Settings/",
-    "/review/",
-    "/reviews/",
-    "/assets/review/",
-    "/assets/Review/",
-    "/others/",
-    "/Others/",
-    "/assets/others/",
-    "/assets/Others/",
-    "/documents/",
-    "/Documents/",
-    "/assets/documents/",
-    "/assets/Documents/",
-    "/document/",
-    "/Document/",
-    "/assets/document/",
-    "/assets/Document/",
-    "admissiondocuments",
-    "others",
-    "visual_editor",
-    "visual-editor",
-    "visual editor",
-    "visualeditor",
-    "staff_photo",
-    "student_photo",
-    "staff-photo",
-    "student-photo",
-    "staff_profile",
-    "student_profile",
-    "press_release",
-    "press-release",
-    "pressrelease",
-    "press_doc",
-    "press-doc",
-    "review",
-    "review_1",
-    "review_2",
-    "review_3",
-    "logo",
-    "favicon",
-  ];
-
-  const containsForbidden = forbiddenSubstrings.some((sub) => lower.includes(sub));
-  if (containsForbidden && !lower.includes("campus") && !lower.includes("building")) {
-    return true;
-  }
-  return false;
-}
-
-function cleanEventTitle(rawName?: string, fallbackType?: string): string {
-  let str = String(rawName || "").trim();
-  if (str.includes("/")) {
-    const parts = str.split("/").map((p) => p.trim()).filter(Boolean);
-    str = parts[parts.length - 1] || str;
-  }
-  str = str.replace(/([a-z])([A-Z])/g, "$1 $2");
-  str = str.replace(/[_-]+/g, " ").trim();
-
-  if (
-    !str ||
-    str.toLowerCase() === "album" ||
-    str.toLowerCase() === "cloudinary album" ||
-    str.toLowerCase() === "school album" ||
-    /\.(jpg|jpeg|png|webp|gif|svg|avif|pdf|mp4)$/i.test(str) ||
-    /^upload-\d+$/i.test(str) ||
-    /^cdn-\d+$/i.test(str) ||
-    str.toLowerCase().startsWith("facility-") ||
-    str.toLowerCase().startsWith("banner_") ||
-    str.toLowerCase().startsWith("hero-") ||
-    /^file_[a-z0-9]+$/i.test(str)
-  ) {
-    let fb = String(fallbackType || "School Event").trim();
-    if (fb.includes("/")) {
-      const parts = fb.split("/").map((p) => p.trim()).filter(Boolean);
-      fb = parts[parts.length - 1] || fb;
-    }
-    fb = fb.replace(/([a-z])([A-Z])/g, "$1 $2").replace(/[_-]+/g, " ").trim();
-    return (!fb || fb.toLowerCase() === "album") ? "School Event" : fb;
-  }
-  return text(str, fallbackType || "School Event");
-}
-
-function cleanAlbumName(rawAlbum?: string, rawDir?: string, fallbackCategory?: string): string {
-  let albumStr = String(rawAlbum || "").trim();
-  if (
-    albumStr.toLowerCase() === "cloudinary album" ||
-    albumStr.toLowerCase() === "album" ||
-    albumStr.toLowerCase().startsWith("album/") ||
-    !albumStr
-  ) {
-    const dir = String(rawDir || "").trim();
-    if (dir.toLowerCase().includes("album")) {
-      const parts = dir.replace(/^[/\\]+|[/\\]+$/g, "").split(/[/\\]+/);
-      const idx = parts.findIndex((p) => p.toLowerCase() === "album");
-      if (idx !== -1 && parts[idx + 1]) {
-        albumStr = parts[idx + 1];
-      }
-    }
-  }
-  if (!albumStr || albumStr.toLowerCase() === "cloudinary album" || albumStr.toLowerCase() === "album") {
-    albumStr = fallbackCategory || "Events";
-  }
-  if (albumStr.includes("/")) {
-    const parts = albumStr.split("/").map((p) => p.trim()).filter(Boolean);
-    albumStr = parts[parts.length - 1] || albumStr;
-  }
-  albumStr = albumStr.replace(/([a-z])([A-Z])/g, "$1 $2").replace(/[_-]+/g, " ").trim();
-  return (!albumStr || albumStr.toLowerCase() === "album") ? (fallbackCategory || "Events") : albumStr;
-}
-
-function mapEventTypeToCategory(rawType: unknown): Category {
-  const t = text(rawType, "Events").trim();
-  const clean = t.replace(/^\/?album\/?/i, "").trim();
-  const matched = CATEGORIES.find((c) => c.toLowerCase() === clean.toLowerCase());
-  if (matched && matched !== "All") return matched as Category;
-
-  const lower = t.toLowerCase();
-  if (lower.includes("banner") || lower.includes("hero")) return "Banners";
-  if (lower.includes("sports") || lower.includes("winner")) return "Sports";
-  if (
-    lower.includes("activity") ||
-    lower.includes("skill") ||
-    lower.includes("experiential") ||
-    lower.includes("training") ||
-    lower.includes("trip") ||
-    lower.includes("speech") ||
-    lower.includes("competition") ||
-    lower.includes("empowerment")
-  ) {
-    return "Activities";
-  }
-  if (lower.includes("hostel")) return "Hostel";
-  if (lower.includes("art") || lower.includes("cultural")) return "Arts";
-  if (lower.includes("infra")) return "Infrastructure";
-  if (lower.includes("celebrat")) return "Celebration";
-  if (lower.includes("academ")) return "Academic";
-  if (lower.includes("campus") || lower.includes("building") || lower.includes("partner")) return "Campus";
-  return "Events";
-}
-
-
 
 interface GalleryAlbumClientProps {
   mode?: "everything" | "album";
@@ -364,8 +61,18 @@ export function GalleryAlbumClient({
   const home = homeData(siteData);
   const searchParams = useSearchParams();
 
-  const [activeCategory, setActiveCategory] = useState<Category>("All");
-  const [searchQuery, setSearchQuery] = useState<string>("");
+  const urlEventType = useMemo(() => {
+    const rawParam =
+      initialCategoryName ||
+      initialAlbum ||
+      searchParams.get("eventType") ||
+      searchParams.get("category") ||
+      "";
+    return rawParam ? normalizeDropdownEventType(rawParam) : "All";
+  }, [searchParams, initialCategoryName, initialAlbum]);
+
+  const [selectedEventType, setSelectedEventType] = useState<string | null>(null);
+  const activeEventType = selectedEventType ?? urlEventType;
   const [lightboxIndex, setLightboxIndex] = useState<number | null>(null);
   const [extraApiImages, setExtraApiImages] = useState<AlbumImage[]>([]);
   const [loading, setLoading] = useState<boolean>(true);
@@ -374,105 +81,54 @@ export function GalleryAlbumClient({
   const [currentPage, setCurrentPage] = useState<number>(1);
   const [pageSize, setPageSize] = useState<number>(12);
 
-  // Sync category filter from URL query parameter or path prop (e.g. /album/Campus or /gallery-album?category=Campus)
-  useEffect(() => {
-    const rawParam =
-      initialCategoryName ||
-      searchParams.get("category") ||
-      searchParams.get("dir") ||
-      searchParams.get("directory") ||
-      searchParams.get("album") ||
-      "";
-    if (rawParam) {
-      const cleaned = rawParam.replace(/^\/album\//i, "").trim();
-      const matched = CATEGORIES.find((c) => c.toLowerCase() === cleaned.toLowerCase());
-      if (matched) {
-        setActiveCategory(matched);
-      }
-    }
-  }, [searchParams, initialCategoryName]);
+  const handleEventTypeChange = (val: string) => {
+    setSelectedEventType(val);
+    setCurrentPage(1);
+    setLightboxIndex(null);
+  };
 
-  // Fetch live API gallery items & Cloudinary resources
+  // Fetch live API gallery items
   useEffect(() => {
     let isMounted = true;
     const fetchLiveGallery = async () => {
       try {
-        const [galleryRes, cdnRes] = await Promise.all([
-          getOptionalApi<any>("/gallery?limit=500"),
-          getOptionalApi<any>("/uploads/cloudinary-resources"),
-        ]);
-
-        const dbItems = unwrapCollection<any>(galleryRes);
-        const cdnItems = unwrapCollection<any>(cdnRes);
+        const galleryRes = await getOptionalApi<ApiRecord[] | PaginatedData<ApiRecord>>(
+          "/gallery?limit=500&isPublished=true&eventType=Album",
+        );
+        const dbItems = unwrapCollection<ApiRecord>(galleryRes);
 
         const fetchedFromDb: AlbumImage[] = (Array.isArray(dbItems) ? dbItems : [])
-          .filter((item) => {
-            if (isStaffStudentOrPressItem(item)) return false;
-            const dir = String(item.directoryName || item.directory || "").toLowerCase().trim();
-            const alb = String(item.album || "").toLowerCase().trim();
-            const src = Array.isArray(item.fileUrl) ? item.fileUrl[0] : item.fileUrl;
-            const srcStr = String(src || "").toLowerCase();
-            return dir.includes("album") || (alb.length > 0 && alb !== "others") || srcStr.includes("/album/");
-          })
-          .flatMap((item: any) => {
-            const dir = String(item.directoryName || item.directory || "").trim();
-            const cat = mapEventTypeToCategory(item.album || item.eventType || item.category || dir);
-            const albumName = cleanAlbumName(item.album, dir, cat);
-            const title = cleanEventTitle(item.eventName || item.title || albumName, cat);
+          .filter((item) => isAllowedWebGalleryItem(item, true))
+          .flatMap((item) => {
+            const rawEventType = String(item.eventType || item.category || "Events").trim();
+            const eventTypeLabel = formatEventTypeLabel(rawEventType, "Events");
+            const rawTitle =
+              typeof item.eventName === "string"
+                ? item.eventName
+                : typeof item.title === "string"
+                  ? item.title
+                  : eventTypeLabel;
+            const title = cleanEventTitle(rawTitle, eventTypeLabel);
             const urls = Array.isArray(item.fileUrl)
               ? item.fileUrl
               : typeof item.fileUrl === "string" && item.fileUrl.trim()
                 ? [item.fileUrl]
                 : [];
             return urls
-              .filter((u: string) => !isStaffStudentOrPressUrl(u))
-              .map((u: string) => ({
+              .filter((u): u is string => typeof u === "string" && isImageAssetUrl(u))
+              .map((u) => ({
                 src: u,
                 alt: title,
                 eventName: title,
-                category: cat,
-                album: albumName,
-                directory: dir || `Album/${albumName}`,
-                directoryName: dir || `Album/${albumName}`,
+                eventType: eventTypeLabel,
                 source: "database" as const,
               }));
           });
 
-        const fetchedFromCdn: AlbumImage[] = (Array.isArray(cdnItems) ? cdnItems : [])
-          .filter((item) => {
-            if (isStaffStudentOrPressItem(item)) return false;
-            const folderStr = String(item.folder || item.category || "").toLowerCase().trim();
-            const pubId = String(item.public_id || item.id || "").toLowerCase().trim();
-            return folderStr.includes("album") || pubId.includes("/album/");
-          })
-          .map((item: any) => {
-            const url = item.secure_url || item.url || item.fileUrl || "";
-            const folderStr = String(item.folder || item.category || "").trim();
-            const cat = mapEventTypeToCategory(folderStr);
-            const dir = folderStr.startsWith("/album/") || folderStr.startsWith("album/")
-              ? folderStr
-              : `/album/${folderStr.replace(/^.*?album\/?/i, "")}`;
-            const rawTitle = item.public_id ? item.public_id.split("/").pop() || "" : "";
-            const albumName = cleanAlbumName(item.folder || item.category, dir, cat);
-            const title = cleanEventTitle(rawTitle || item.title, albumName || cat);
-            return {
-              src: url,
-              alt: title,
-              category: cat,
-              album: albumName,
-              directory: dir,
-              directoryName: dir,
-              source: "cloudinary" as const,
-            };
-          })
-          .filter((img) => img.src && !isStaffStudentOrPressUrl(img.src));
-
         if (isMounted) {
           const seenKeys = new Set<string>();
           const uniqueApiList: AlbumImage[] = [];
-          // When database records exist, strictly use them to match Admin panel and prevent duplicate/unwanted cloud-datasource files!
-          const primarySource = fetchedFromDb.length > 0 ? fetchedFromDb : fetchedFromCdn;
-          for (const img of primarySource) {
+          for (const img of fetchedFromDb) {
             const key = getCanonicalAssetKey(img.src);
             if (!key || seenKeys.has(key)) continue;
             seenKeys.add(key);
@@ -493,198 +149,71 @@ export function GalleryAlbumClient({
     };
   }, []);
 
-  // Base gallery images from siteData (cloud-datasource fallback)
+  const isBackendConnected = siteData.backendConnected !== false;
+
+  // Base gallery images from static datasource (strictly offline fallback only)
   const datasourceImages = useMemo(() => {
+    if (isBackendConnected) return [];
     const rawGallery = siteData.galleryItems?.length
       ? siteData.galleryItems
-      : ((home.gallery as Record<string, unknown>[])?.length
-          ? (home.gallery as Record<string, unknown>[])
-          : (staticGalleryItems as unknown as Record<string, unknown>[]));
+      : (home.gallery as Record<string, unknown>[])?.length
+        ? (home.gallery as Record<string, unknown>[])
+        : (staticGalleryItems as unknown as Record<string, unknown>[]);
     const list = Array.isArray(rawGallery) ? (rawGallery as Record<string, unknown>[]) : [];
 
-    const galleryMapped = list
-      .filter((item) => {
-        if (isStaffStudentOrPressItem(item)) return false;
-        const dir = String(item.directoryName || item.directory || "").toLowerCase().trim();
-        const alb = String((item as any).album || "").toLowerCase().trim();
-        return dir.includes("album") || (alb.length > 0 && alb !== "others");
-      })
+    return list
+      .filter((item) => isAllowedWebGalleryItem(item, false))
       .flatMap((item) => {
-        const dir = String(item.directoryName || item.directory || "").trim();
-        const cat = mapEventTypeToCategory((item as any).album || item.eventType);
-        const albumName = cleanAlbumName((item as any).album as string, dir, cat);
-        const eventName = cleanEventTitle(item.eventName as string, albumName || cat);
+        const rawEventType = String(item.eventType || "Events").trim();
+        const eventTypeLabel = formatEventTypeLabel(rawEventType, "Events");
+        const eventName = cleanEventTitle(item.eventName as string, eventTypeLabel);
         return imageUrls(item)
-          .filter((url) => !isStaffStudentOrPressUrl(url))
+          .filter((url) => isImageAssetUrl(url))
           .map((url) => ({
             src: url,
             alt: eventName,
-            category: cat,
-            album: albumName,
-            directory: dir || `Album/${albumName}`,
-            directoryName: dir || `Album/${albumName}`,
+            eventName,
+            eventType: eventTypeLabel,
             source: "datasource" as const,
           }));
       });
-
-    // Also include home banner images
-    const bannerObj = (home.banner as Record<string, unknown>) ?? {};
-    const bannerUrls = Array.isArray(bannerObj.fileUrls) ? bannerObj.fileUrls : [];
-    const bannerMapped: AlbumImage[] = bannerUrls
-      .map((file, idx) => ({
-        src: imageUrl(file),
-        alt: `School Banner Image ${idx + 1}`,
-        category: "Banners" as Category,
-        album: "Hero Campus Banners",
-        directory: "/album/banners",
-        directoryName: "/album/banners",
-        source: "datasource" as const,
-      }))
-      .filter((img) => img.src && !isStaffStudentOrPressUrl(img.src));
-
-    return [...galleryMapped, ...bannerMapped];
-  }, [siteData, home]);
+  }, [isBackendConnected, siteData, home]);
 
   // Combine and deduplicate images by canonical asset key
   const allImages = useMemo(() => {
-    // When API images are present, strictly use them instead of mixing in cloud-datasource fallback
-    const combined = extraApiImages.length > 0 ? extraApiImages : datasourceImages;
+    const combined = isBackendConnected
+      ? extraApiImages
+      : extraApiImages.length > 0
+        ? extraApiImages
+        : datasourceImages;
     const seen = new Set<string>();
     const uniqueList: AlbumImage[] = [];
 
     for (const img of combined) {
-      if (!img.src || isStaffStudentOrPressUrl(img.src)) continue;
+      if (!isImageAssetUrl(img.src)) continue;
       const key = getCanonicalAssetKey(img.src);
       if (!key || seen.has(key)) continue;
       seen.add(key);
       uniqueList.push(img);
     }
     return uniqueList;
-  }, [extraApiImages, datasourceImages]);
+  }, [isBackendConnected, extraApiImages, datasourceImages]);
 
   const isAlbumMode = mode === "album";
 
-  // Filtered images based on mode (/gallery-album vs /gallery), active category, and search query
+  // Filtered images based on selected eventType
   const filteredImages = useMemo(() => {
-    return allImages.filter((img) => {
-      const dirPath = (img.directoryName || img.directory || "").toLowerCase().trim();
-      const albumName = (img.album || "").toLowerCase().trim();
-      const altText = (img.alt || "").toLowerCase().trim();
-      const srcUrl = (img.src || "").toLowerCase().trim();
-
-      if (
-        dirPath.includes("document") ||
-        dirPath.includes("documents") ||
-        albumName.includes("document") ||
-        albumName.includes("documents") ||
-        srcUrl.includes("/documents") ||
-        srcUrl.includes("/document") ||
-        dirPath.includes("others") ||
-        albumName.includes("others") ||
-        srcUrl.includes("/others") ||
-        dirPath.includes("visual editor") ||
-        dirPath.includes("visual-editor") ||
-        dirPath.includes("visual_editor") ||
-        albumName.includes("visual editor") ||
-        albumName.includes("visual-editor") ||
-        albumName.includes("visual_editor") ||
-        altText.includes("visual editor") ||
-        altText.includes("visual-editor") ||
-        altText.includes("visual_editor") ||
-        srcUrl.includes("visual-editor") ||
-        srcUrl.includes("visual_editor") ||
-        srcUrl.includes("visual editor")
-      ) {
-        return false;
-      }
-
-      // In public web portal, strictly ONLY show images which include directory name "album" or have a valid album name
-      const isAlbumItem =
-        dirPath.includes("album") ||
-        srcUrl.includes("/album/") ||
-        srcUrl.includes("/album") ||
-        (Boolean(albumName) && !["others", "general document", "document", "documents"].includes(albumName));
-
-      if (!isAlbumItem) {
-        return false;
-      }
-
-      // On /gallery-album (mode === "album"), STRICTLY show images belonging to albums
-      if (isAlbumMode) {
-        const isForbiddenFolder =
-          dirPath.includes("/staff") ||
-          dirPath.includes("/press") ||
-          dirPath.includes("/documents") ||
-          dirPath.includes("/logos");
-
-        if (isForbiddenFolder) return false;
-
-        const isExplicitAlbum =
-          dirPath.includes("album") ||
-          srcUrl.includes("/album/") ||
-          Boolean(albumName);
-
-        const isAlbumCategory = [
-          "Campus",
-          "Events",
-          "Sports",
-          "Activities",
-          "Hostel",
-          "Arts",
-          "Infrastructure",
-          "Celebration",
-          "Academic",
-          "Achievements",
-          "Competitions",
-          "Empowerment",
-          "Partners",
-          "Awareness",
-          "Banners",
-        ].map((s) => s.toLowerCase()).includes(img.category.toLowerCase());
-
-        if (!isExplicitAlbum && !isAlbumCategory) {
-          return false;
-        }
-      }
-
-      const matchesCategory =
-        activeCategory === "All" ||
-        img.category.toLowerCase() === activeCategory.toLowerCase() ||
-        img.album.toLowerCase() === activeCategory.toLowerCase() ||
-        (img.directoryName && img.directoryName.toLowerCase().includes(activeCategory.toLowerCase())) ||
-        (img.directory && img.directory.toLowerCase().includes(activeCategory.toLowerCase()));
-
-      const query = searchQuery.toLowerCase().trim();
-      const matchesSearch =
-        !query ||
-        img.alt.toLowerCase().includes(query) ||
-        img.album.toLowerCase().includes(query) ||
-        img.category.toLowerCase().includes(query) ||
-        (img.directoryName && img.directoryName.toLowerCase().includes(query)) ||
-        (img.directory && img.directory.toLowerCase().includes(query));
-
-      return matchesCategory && matchesSearch;
-    });
-  }, [allImages, activeCategory, searchQuery, isAlbumMode]);
-
-  // Reset to page 1 whenever activeCategory, searchQuery, or mode changes
-  useEffect(() => {
-    setCurrentPage(1);
-  }, [activeCategory, searchQuery, mode]);
+    return allImages.filter((img) => matchesGalleryEventType(img.eventType, activeEventType));
+  }, [allImages, activeEventType]);
 
   const totalItems = filteredImages.length;
   const totalPages = Math.max(1, Math.ceil(totalItems / pageSize));
-
-  useEffect(() => {
-    if (currentPage > totalPages) {
-      setCurrentPage(totalPages);
-    }
-  }, [currentPage, totalPages]);
+  const safeCurrentPage = Math.min(currentPage, totalPages);
 
   const paginatedImages = useMemo(() => {
-    const start = (currentPage - 1) * pageSize;
+    const start = (safeCurrentPage - 1) * pageSize;
     return filteredImages.slice(start, start + pageSize);
-  }, [filteredImages, currentPage, pageSize]);
+  }, [filteredImages, safeCurrentPage, pageSize]);
 
   const handleNextLightbox = () => {
     if (lightboxIndex === null) return;
@@ -714,7 +243,9 @@ export function GalleryAlbumClient({
       if (e.key === "Escape") {
         setLightboxIndex(null);
       } else if (e.key === "ArrowLeft") {
-        setLightboxIndex((prev) => (prev !== null ? (prev - 1 + filteredImages.length) % filteredImages.length : null));
+        setLightboxIndex((prev) =>
+          prev !== null ? (prev - 1 + filteredImages.length) % filteredImages.length : null,
+        );
       } else if (e.key === "ArrowRight") {
         setLightboxIndex((prev) => (prev !== null ? (prev + 1) % filteredImages.length : null));
       }
@@ -777,9 +308,7 @@ export function GalleryAlbumClient({
               </>
             ) : (
               <div className="inline-flex items-center gap-2.5">
-                <span className="font-bold text-[var(--gold)] drop-shadow-sm">
-                  Gallery
-                </span>
+                <span className="font-bold text-[var(--gold)] drop-shadow-sm">Gallery</span>
               </div>
             )}
           </nav>
@@ -814,70 +343,39 @@ export function GalleryAlbumClient({
 
       {/* Filter Controls & Content Area */}
       <section id="gallery-section" className="container-page mt-8 space-y-6">
-        {/* Search & Categories Bar */}
-        <div className="flex flex-col gap-6 rounded-2xl border border-border bg-card text-card-foreground p-5 shadow-sm md:flex-row md:items-center md:justify-between">
-          {/* Category Tabs */}
-          <div className="flex flex-wrap items-center gap-2">
-            <span className="mr-2 flex items-center gap-1.5 text-xs font-semibold tracking-wider text-muted-foreground uppercase">
-              <Filter className="size-3.5" />
-              Category:
-            </span>
-            {CATEGORIES.map((cat) => {
-              const count = cat === "All"
-                ? filteredImages.length
-                : allImages.filter((i) => {
-                  if (isAlbumMode) {
-                    const dirPath = (i.directoryName || i.directory || "").toLowerCase().trim();
-                    const srcUrl = (i.src || "").toLowerCase().trim();
-                    const albName = (i.album || "").toLowerCase().trim();
-                    const isAlb = dirPath.includes("album") || srcUrl.includes("/album/") || Boolean(albName);
-                    if (!isAlb) return false;
-                  }
-                  return (
-                    i.category.toLowerCase() === cat.toLowerCase() ||
-                    i.album.toLowerCase() === cat.toLowerCase() ||
-                    (i.directoryName && i.directoryName.toLowerCase().includes(cat.toLowerCase()))
-                  );
-                }).length;
+        {/* Clean Ribbon Event Type Filter Bar */}
+        <div className="rounded-2xl border border-border/70 bg-card px-5 py-4 text-card-foreground shadow-xs sm:px-6">
+          <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+            <div>
+              <h2 className="text-sm font-bold tracking-tight text-foreground sm:text-base">
+                Moments of school
+              </h2>
+              <p className="mt-0.5 text-xs text-muted-foreground">
+                {loading
+                  ? "Loading moments..."
+                  : `Showing ${paginatedImages.length} of ${filteredImages.length} moments`}
+              </p>
+            </div>
 
-              if (cat !== "All" && count === 0) return null;
-              return (
-                <button
-                  key={cat}
-                  type="button"
-                  onClick={() => setActiveCategory(cat)}
-                  className={cn(
-                    "relative rounded-xl px-4 py-2 text-xs font-semibold transition-all duration-200",
-                    activeCategory === cat
-                      ? "bg-primary text-primary-foreground shadow-md"
-                      : "bg-secondary text-foreground hover:bg-secondary/80"
-                  )}
-                >
-                  <span>{cat}</span>
-                </button>
-              );
-            })}
-          </div>
-
-          {/* Search Box */}
-          <div className="relative min-w-[240px]">
-            <Search className="absolute left-3.5 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
-            <input
-              type="text"
-              placeholder="Search albums & photos..."
-              value={searchQuery}
-              onChange={(e) => setSearchQuery(e.target.value)}
-              className="w-full rounded-xl border border-border bg-secondary/50 pl-10 pr-4 py-2 text-xs text-foreground placeholder:text-muted-foreground outline-none transition-all focus:border-primary focus:bg-card focus:ring-2 focus:ring-primary/20"
-            />
-            {searchQuery && (
-              <button
-                type="button"
-                onClick={() => setSearchQuery("")}
-                className="absolute right-3 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground"
+            <Select value={activeEventType} onValueChange={handleEventTypeChange}>
+              <SelectTrigger
+                aria-label="Filter gallery by event type"
+                className="h-10 w-full rounded-xl border-border/80 bg-background px-4 text-xs font-medium text-foreground shadow-none transition-colors hover:border-border focus:ring-1 focus:ring-primary/30 sm:w-[220px] sm:text-sm"
               >
-                <X className="size-3.5" />
-              </button>
-            )}
+                <SelectValue placeholder="All categories" />
+              </SelectTrigger>
+              <SelectContent className="border-border bg-card text-card-foreground">
+                {GALLERY_EVENT_TYPE_OPTIONS.map((opt) => (
+                  <SelectItem
+                    key={opt.value}
+                    value={opt.value}
+                    className="text-xs font-medium focus:bg-secondary focus:text-foreground sm:text-sm"
+                  >
+                    {opt.label}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
           </div>
         </div>
 
@@ -890,11 +388,33 @@ export function GalleryAlbumClient({
         )}
 
         {/* Gallery Grid */}
-        {!loading && (
-          <motion.div layout className="mt-8 grid grid-cols-1 gap-6 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4">
+        {!loading && paginatedImages.length === 0 && (
+          <div className="mt-12 rounded-2xl border border-dashed border-border bg-card/50 py-16 text-center text-muted-foreground">
+            <ImageIcon className="mx-auto mb-3 size-10 opacity-40" />
+            <p className="text-sm font-semibold text-foreground">No photos available</p>
+            <p className="mt-1 text-xs text-muted-foreground">
+              No published photos were found for this event type.
+            </p>
+            {activeEventType !== "All" && (
+              <button
+                type="button"
+                onClick={() => handleEventTypeChange("All")}
+                className="mt-4 rounded-xl bg-primary px-4 py-2 text-xs font-semibold text-primary-foreground shadow-sm transition-opacity hover:opacity-90"
+              >
+                Show All Albums
+              </button>
+            )}
+          </div>
+        )}
+
+        {!loading && paginatedImages.length > 0 && (
+          <motion.div
+            layout
+            className="mt-8 grid grid-cols-1 gap-6 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4"
+          >
             <AnimatePresence mode="popLayout">
               {paginatedImages.map((img, pageIdx) => {
-                const globalIndex = (currentPage - 1) * pageSize + pageIdx;
+                const globalIndex = (safeCurrentPage - 1) * pageSize + pageIdx;
                 return (
                   <motion.div
                     key={`${img.src}-${globalIndex}`}
@@ -902,7 +422,11 @@ export function GalleryAlbumClient({
                     initial={{ opacity: 0, y: 15 }}
                     animate={{ opacity: 1, y: 0 }}
                     exit={{ opacity: 0, scale: 0.9 }}
-                    transition={{ duration: 0.3, ease: EASE, delay: Math.min(pageIdx * 0.02, 0.3) }}
+                    transition={{
+                      duration: 0.3,
+                      ease: EASE,
+                      delay: Math.min(pageIdx * 0.02, 0.3),
+                    }}
                     className="group relative flex flex-col overflow-hidden rounded-2xl border border-border bg-card text-card-foreground shadow-xs transition-all duration-300 hover:-translate-y-1 hover:shadow-xl"
                   >
                     <div
@@ -917,9 +441,9 @@ export function GalleryAlbumClient({
                       />
                       <div className="absolute inset-0 bg-gradient-to-t from-slate-950/80 via-transparent to-transparent opacity-0 transition-opacity duration-300 group-hover:opacity-100" />
 
-                      {/* Category Badge */}
+                      {/* Event Type Badge */}
                       <span className="absolute top-3 left-3 rounded-lg bg-slate-900/75 px-2.5 py-1 text-[10px] font-semibold text-white backdrop-blur-md">
-                        {img.category}
+                        {img.eventType}
                       </span>
 
                       {/* Hover Click Action */}
@@ -938,7 +462,9 @@ export function GalleryAlbumClient({
                         </h3>
                         <p className="mt-1 flex items-center gap-1.5 line-clamp-1 text-[11px] font-medium text-muted-foreground">
                           <span className="font-semibold text-primary/80">Event:</span>
-                          <span className="text-foreground/90 font-medium">{img.eventName || img.alt}</span>
+                          <span className="text-foreground/90 font-medium">
+                            {img.eventName || img.alt}
+                          </span>
                         </p>
                       </div>
                     </div>
@@ -973,7 +499,7 @@ export function GalleryAlbumClient({
             <div className="flex items-center gap-1.5">
               <button
                 type="button"
-                disabled={currentPage <= 1}
+                disabled={safeCurrentPage <= 1}
                 onClick={() => {
                   setCurrentPage((prev) => Math.max(1, prev - 1));
                   const el = document.getElementById("gallery-section");
@@ -987,13 +513,15 @@ export function GalleryAlbumClient({
 
               <div className="flex items-center gap-1">
                 {Array.from({ length: totalPages }, (_, i) => i + 1)
-                  .filter((p) => p === 1 || p === totalPages || Math.abs(p - currentPage) <= 1)
+                  .filter((p) => p === 1 || p === totalPages || Math.abs(p - safeCurrentPage) <= 1)
                   .map((p, idx, arr) => {
                     const prev = arr[idx - 1];
                     const showEllipsis = prev && p - prev > 1;
                     return (
                       <div key={p} className="flex items-center gap-1">
-                        {showEllipsis && <span className="px-1 text-xs text-muted-foreground">...</span>}
+                        {showEllipsis && (
+                          <span className="px-1 text-xs text-muted-foreground">...</span>
+                        )}
                         <button
                           type="button"
                           onClick={() => {
@@ -1003,9 +531,9 @@ export function GalleryAlbumClient({
                           }}
                           className={cn(
                             "flex size-8 items-center justify-center rounded-xl text-xs font-semibold transition-all",
-                            currentPage === p
+                            safeCurrentPage === p
                               ? "bg-primary text-primary-foreground shadow-sm"
-                              : "border border-border bg-card text-foreground hover:bg-secondary"
+                              : "border border-border bg-card text-foreground hover:bg-secondary",
                           )}
                         >
                           {p}
@@ -1017,7 +545,7 @@ export function GalleryAlbumClient({
 
               <button
                 type="button"
-                disabled={currentPage >= totalPages}
+                disabled={safeCurrentPage >= totalPages}
                 onClick={() => {
                   setCurrentPage((prev) => Math.min(totalPages, prev + 1));
                   const el = document.getElementById("gallery-section");
@@ -1129,12 +657,14 @@ export function GalleryAlbumClient({
               onClick={(e) => e.stopPropagation()}
             >
               <div className="truncate mr-3">
-                <span className="font-semibold text-gold">Category: </span>
-                {filteredImages[lightboxIndex].category}
+                <span className="font-semibold text-gold">Event Type: </span>
+                {filteredImages[lightboxIndex].eventType}
               </div>
               <div className="truncate">
                 <span className="font-semibold text-gold">Event: </span>
-                {cleanEventTitle(filteredImages[lightboxIndex].eventName || filteredImages[lightboxIndex].alt)}
+                {cleanEventTitle(
+                  filteredImages[lightboxIndex].eventName || filteredImages[lightboxIndex].alt,
+                )}
               </div>
             </div>
           </motion.div>

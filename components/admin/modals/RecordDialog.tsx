@@ -29,6 +29,16 @@ import { isPdfFile, isWordFile, isExcelFile, getCloudinaryInlineViewerUrl } from
 import { SmartFileThumbnail } from "@/components/ui/SmartFileThumbnail";
 import { FileUploadProgressLoader, FileUploadStatus } from "@/components/ui/FileUploadProgressLoader";
 import { toCleanRelativeAssetPath, getAssetUrl, formatHref, formatPhoneNumber, handlePhoneKeyDown, isPhoneField } from "@/lib/utils";
+import {
+  FIXED_SITE_PAGES,
+  HOME_SECTION_PAGES,
+  buildMenuInheritancePath,
+  getMenuAncestorSlugs,
+  mapPublishedPagesForMenu,
+  mapPublishedPagesToOptions,
+  slugifyMenuSegment,
+} from "@/lib/site-pages";
+import { formatAdminGalleryEventTypeOption } from "@/lib/gallery-utils";
 import { HomeLayoutEditorModal } from "./HomeLayoutEditorModal";
 import { Resource, RecordItem } from "../types/admin.types";
 import { API_URL, resources } from "../config/admin.config";
@@ -45,6 +55,7 @@ export function RecordDialog({
   onClose,
   onClearError,
   onSave,
+  onSectionSaved,
 }: {
   token: string;
   resource: Resource;
@@ -56,6 +67,7 @@ export function RecordDialog({
   onClose: () => void;
   onClearError?: () => void;
   onSave: (value: Record<string, unknown>, options?: { keepOpen?: boolean }) => void | Promise<void>;
+  onSectionSaved?: () => void | Promise<void>;
 }) {
   if (resource.key === "school-settings") {
     return (
@@ -67,6 +79,7 @@ export function RecordDialog({
         allSectionPages={allSectionPages}
         onClose={onClose}
         onSave={onSave}
+        onSectionSaved={onSectionSaved}
       />
     );
   }
@@ -76,9 +89,6 @@ export function RecordDialog({
       let val = record?.[key] ?? (resource.inputs[key] === "boolean" ? false : "");
       if (resource.key === "school-settings" && key === "value" && typeof val === "object" && val !== null) {
         val = JSON.stringify(val, null, 2);
-      }
-      if (resource.key === "gallery" && key === "directory" && !val) {
-        val = "Album/Events";
       }
       if (resource.key === "gallery" && key === "eventType" && !val) {
         val = "Events";
@@ -113,6 +123,8 @@ export function RecordDialog({
   });
   const [galleryPickerField, setGalleryPickerField] = useState<string | null>(null);
   const isGalleryResource = resource.key === "gallery";
+  const allowGalleryPicker =
+    !isGalleryResource && resource.key !== "students" && resource.key !== "staff";
 
   // Clean up blob URLs on unmount
   React.useEffect(() => {
@@ -128,6 +140,10 @@ export function RecordDialog({
   }, [pendingFiles]);
 
   const [publishedPagesState, setPublishedPagesState] = useState<RecordItem[]>([]);
+  const [hasFetchedPublishedPages, setHasFetchedPublishedPages] = useState(false);
+  const [customUrlFields, setCustomUrlFields] = useState<Record<string, boolean>>({});
+  const [defaultUrlFields, setDefaultUrlFields] = useState<Record<string, boolean>>({});
+  const [linkedDefaultPageSlugs, setLinkedDefaultPageSlugs] = useState<Record<string, string>>({});
 
   React.useEffect(() => {
     let isMounted = true;
@@ -135,8 +151,9 @@ export function RecordDialog({
       .get(`${API_URL}/pages/published`)
       .then((res) => {
         const parsed = asPaginatedPayload(res.data);
-        if (isMounted && Array.isArray(parsed.items) && parsed.items.length > 0) {
+        if (isMounted && Array.isArray(parsed.items)) {
           setPublishedPagesState(parsed.items);
+          setHasFetchedPublishedPages(true);
         }
       })
       .catch(() => {});
@@ -146,20 +163,11 @@ export function RecordDialog({
   }, []);
 
   const effectiveSectionPages = React.useMemo(() => {
-    const pageMap = new Map<string, RecordItem>();
-    (allSectionPages || []).forEach((p) => {
-      const id = String(p.slug || p.targetUrl || p._id || p.publicId || "");
-      if (id) pageMap.set(id, p);
-    });
-    (publishedPagesState || []).forEach((p) => {
-      const id = String(p.slug || p.targetUrl || p._id || p.publicId || "");
-      if (id) {
-        const existing = pageMap.get(id) || {};
-        pageMap.set(id, { ...existing, ...p, isPublished: true });
-      }
-    });
-    return Array.from(pageMap.values());
-  }, [allSectionPages, publishedPagesState]);
+    if (hasFetchedPublishedPages) {
+      return publishedPagesState;
+    }
+    return allSectionPages || [];
+  }, [allSectionPages, publishedPagesState, hasFetchedPublishedPages]);
 
   const setValue = (field: string, value: unknown) => {
     if (onClearError && formError) onClearError();
@@ -175,6 +183,32 @@ export function RecordDialog({
       file,
       previewUrl: file.type.startsWith("image/") ? URL.createObjectURL(file) : "",
     }));
+
+    if (isGalleryResource && field === "fileUrl") {
+      const firstFile = files[0];
+      const nameLower = firstFile.name.toLowerCase();
+      const mimeLower = (firstFile.type || "").toLowerCase();
+      const currentEvt = String(values.eventType || "").trim();
+      const autoSwitchable = ["", "Events", "General", "PDFs", "Videos", "Audios", "Documents", "Others"];
+
+      if (autoSwitchable.includes(currentEvt)) {
+        if (mimeLower === "application/pdf" || nameLower.endsWith(".pdf")) {
+          setValue("eventType", "PDFs");
+        } else if (mimeLower.startsWith("video/") || /\.(mp4|webm|mov|avi|mkv|m4v|wmv|flv|3gp|ogv)$/i.test(nameLower)) {
+          setValue("eventType", "Videos");
+        } else if (mimeLower.startsWith("audio/") || /\.(mp3|wav|ogg|m4a|aac|flac|wma|opus)$/i.test(nameLower)) {
+          setValue("eventType", "Audios");
+        } else if (/\.(doc|docx|xls|xlsx|ppt|pptx|txt|csv|rtf|odt|ods)$/i.test(nameLower)) {
+          setValue("eventType", "Documents");
+        } else if (mimeLower.startsWith("image/") || /\.(jpg|jpeg|png|webp|gif|svg|bmp|ico|avif|tiff?|heic|heif)$/i.test(nameLower)) {
+          if (["PDFs", "Videos", "Audios", "Documents", "Others"].includes(currentEvt)) {
+            setValue("eventType", "Events");
+          }
+        } else {
+          setValue("eventType", "Others");
+        }
+      }
+    }
 
     setPendingFiles((prev) => {
       const existing = prev[field] || [];
@@ -227,27 +261,47 @@ export function RecordDialog({
       try {
         const formData = new FormData();
         formData.append("file", file);
-        if ((resource.key as string) === "school-settings" || (resource.key as string) === "settings") {
-          formData.append("album", "Settings");
-          formData.append("folder", "Settings");
-        } else if (resource.key === "students") {
-          formData.append("album", "Student");
-          formData.append("folder", "Student");
-        } else if (resource.key === "staff") {
-          formData.append("album", "Staff");
-          formData.append("folder", "Staff");
+        const isDocOrResumeField = field === "document" || field === "resume" || field === "marksheetUrl";
+        const isImageFileUpload =
+          file.type.startsWith("image/") ||
+          /\.(jpg|jpeg|png|webp|gif|svg|bmp|ico|avif|tiff?|heic|heif)$/i.test(file.name);
+        const isImageUpload = !isDocOrResumeField && isImageFileUpload;
+        const profileEntityEventType =
+          resource.key === "students"
+            ? "Student"
+            : resource.key === "staff"
+              ? "Staff"
+              : "";
+        const profileEntityName =
+          profileEntityEventType && typeof values.name === "string"
+            ? values.name.trim()
+            : "";
+        if (profileEntityEventType && isImageFileUpload) {
+          formData.append("eventType", profileEntityEventType);
+          formData.append("folder", isDocOrResumeField ? "Documents" : profileEntityEventType);
+          formData.append("isPublished", "false");
+          if (profileEntityName) {
+            formData.append("eventName", profileEntityName);
+          }
+        } else if (isDocOrResumeField) {
+          formData.append("eventType", "Documents");
+          formData.append("folder", "Documents");
         } else if (resource.key === "gallery") {
-          const targetFolder =
-            (typeof values.directory === "string" && values.directory.trim()) || "Album/Events";
-          const derivedAlbum =
+          const derivedEventType =
             (typeof values.eventType === "string" && values.eventType.trim()) || "Events";
-          formData.append("album", derivedAlbum);
-          formData.append("folder", targetFolder);
+          formData.append("source", "gallery");
+          formData.append("eventType", derivedEventType);
+          formData.append("folder", derivedEventType);
+        } else if ((resource.key as string) === "school-settings" || (resource.key as string) === "settings") {
+          formData.append("eventType", isImageUpload ? "Others" : "Settings");
+          formData.append("folder", "Settings");
+        } else if (profileEntityEventType) {
+          formData.append("eventType", profileEntityEventType);
+          formData.append("folder", profileEntityEventType);
         } else {
-          formData.append("album", resource.label);
+          formData.append("eventType", isImageUpload ? "Others" : resource.label);
 
           const targetFolder =
-            (typeof values.directory === "string" && values.directory.trim()) ||
             (typeof values.folder === "string" && values.folder.trim()) ||
             (typeof values.cloudinaryFolder === "string" && values.cloudinaryFolder.trim()) ||
             "";
@@ -425,7 +479,7 @@ export function RecordDialog({
       setIsSubmitting(false);
     }
 
-    if (resource.key === "pages" || resource.key === "menu-items") {
+    if (resource.key === "pages" || resource.key === "menu-items" || resource.key === "gallery") {
       if (record && record.isPublished !== undefined && payload.isPublished === undefined) {
         payload.isPublished = record.isPublished;
       } else if (!record && payload.isPublished === undefined) {
@@ -441,6 +495,21 @@ export function RecordDialog({
     }
     if (resource.key === "menu-items") {
       payload.category = record?.category || "Header";
+      const titleChanged =
+        !record ||
+        String(payload.title || "").trim() !== String(record.title || "").trim();
+      const effectiveSlug =
+        String(payload.slug || (!titleChanged ? record?.slug : "") || "").trim() ||
+        slugifyMenuSegment(payload.title) ||
+        `menu-${Date.now()}`;
+      if (!String(payload.targetUrl || "").trim() || defaultUrlFields.targetUrl) {
+        payload.targetUrl = buildMenuInheritancePath({
+          title: payload.title,
+          slug: effectiveSlug,
+          parentId: payload.parentId,
+          allMenuItems,
+        });
+      }
     }
     if (!payload.redirectUrl && payload.attachmentUrl) {
       payload.redirectUrl = String(payload.attachmentUrl);
@@ -595,8 +664,8 @@ export function RecordDialog({
                             />
                           </label>
 
-                          {/* Gallery Picker Button - Icon Only (hidden when editing Gallery itself to prevent duplicate records) */}
-                          {!isGalleryResource && (
+                          {/* Gallery Picker Button - Icon Only (hidden for Gallery, Students, and Staff) */}
+                          {allowGalleryPicker && (
                             <button
                               type="button"
                               onClick={() => setGalleryPickerField(field)}
@@ -810,7 +879,74 @@ export function RecordDialog({
                       return (
                         <select
                           value={selectValue}
-                          onChange={(event) => setValue("parentId", event.target.value || null)}
+                          onChange={(event) => {
+                            const nextParentId = event.target.value || null;
+                            if (resource.key === "menu-items") {
+                              const titleChanged =
+                                !record ||
+                                String(values.title || "").trim() !== String(record.title || "").trim();
+                              const effectiveSlug =
+                                String(values.slug || (!titleChanged ? record?.slug : "") || "").trim() ||
+                                slugifyMenuSegment(values.title);
+                              const prevInherited = buildMenuInheritancePath({
+                                title: values.title,
+                                slug: effectiveSlug,
+                                parentId: values.parentId,
+                                allMenuItems,
+                              });
+                              const nextInherited = buildMenuInheritancePath({
+                                title: values.title,
+                                slug: effectiveSlug,
+                                parentId: nextParentId,
+                                allMenuItems,
+                              });
+                              const currUrl = String(values.targetUrl ?? "").trim();
+
+                              // Check if targetUrl is linked to a default-URL Page Management record
+                              let linkedPageSlug = linkedDefaultPageSlugs.targetUrl || "";
+                              if (!linkedPageSlug && currUrl) {
+                                const prevMenuPages = mapPublishedPagesForMenu(effectiveSectionPages, {
+                                  parentId: values.parentId,
+                                  allMenuItems,
+                                });
+                                const matchedLinked = prevMenuPages.find(
+                                  (p) =>
+                                    p.isDefaultPage &&
+                                    (p.url === currUrl || currUrl === `/pages/${p.pageSlug}`),
+                                );
+                                if (matchedLinked) {
+                                  linkedPageSlug = matchedLinked.pageSlug;
+                                }
+                              }
+
+                              setValue("parentId", nextParentId);
+                              if (!customUrlFields.targetUrl) {
+                                if (linkedPageSlug) {
+                                  const nextHasParent =
+                                    getMenuAncestorSlugs(nextParentId, allMenuItems).length > 0;
+                                  const nextPageUrl = nextHasParent
+                                    ? buildMenuInheritancePath({
+                                        parentId: nextParentId,
+                                        allMenuItems,
+                                        leafSlug: linkedPageSlug,
+                                      })
+                                    : `/pages/${linkedPageSlug}`;
+                                  setValue("targetUrl", nextPageUrl);
+                                } else if (
+                                  defaultUrlFields.targetUrl ||
+                                  !currUrl ||
+                                  currUrl === prevInherited ||
+                                  (effectiveSlug &&
+                                    (currUrl === `/${effectiveSlug}` ||
+                                      currUrl === `/pages/${effectiveSlug}`))
+                                ) {
+                                  setValue("targetUrl", nextInherited);
+                                }
+                              }
+                            } else {
+                              setValue("parentId", nextParentId);
+                            }
+                          }}
                           className="w-full appearance-none rounded-xl border border-slate-200 bg-white px-3.5 py-2.5 pr-9 text-sm font-semibold text-slate-800 outline-none transition hover:border-slate-300 focus:border-[#1a5d9c] focus:ring-2 focus:ring-blue-100 shadow-2xs cursor-pointer"
                         >
                           <option value="">-- None (Root Level 1 Item) --</option>
@@ -844,63 +980,176 @@ export function RecordDialog({
                   </div>
                 ) : field === "targetUrl" || field === "redirectUrl" || field === "linkUrl" ? (
                   (() => {
-                    const defaultSitePages = [
-                      { title: "Home", url: "/" },
-                      { title: "About Us", url: "/about" },
-                      { title: "Student Admissions", url: "/admission" },
-                      { title: "Pictures & Photo Albums", url: "/gallery/album" },
-                      { title: "Photo & Picture Gallery", url: "/gallery" },
-                      { title: "Video Gallery", url: "/gallery/videos" },
-                      { title: "Academics & Courses Offered", url: "/academics/courses-offered" },
-                      { title: "Mandatory Public Disclosure", url: "/mandatory-disclosure" },
-                      { title: "School Establishment & Trust", url: "/about-us/school-establishment" },
-                      { title: "CBSE Affiliation Details", url: "/about-us/affiliation" },
-                      { title: "Career Opportunities", url: "/careers" },
-                      { title: "Notice & News", url: "/news" },
-                      { title: "Contact Us", url: "/contact-us" },
-                      { title: "Other Link", url: "/other" },
-                    ];
+                    const isMenuTarget = resource.key === "menu-items" && field === "targetUrl";
+                    const isPageTarget = resource.key === "pages" && field === "targetUrl";
+                    const titleChanged =
+                      !record ||
+                      String(values.title || "").trim() !== String(record.title || "").trim();
+                    const effectiveRecordSlug =
+                      String(values.slug || (!titleChanged ? record?.slug : "") || "").trim() ||
+                      slugifyMenuSegment(values.title);
 
-                    const pagesMap = new Map<string, string>();
-                    defaultSitePages.forEach((p) => pagesMap.set(p.url, p.title));
-                    effectiveSectionPages.forEach((p) => {
-                      const isPublished = p.isPublished !== false && p.isPublished !== "false";
-                      if (!isPublished) return;
-                      const rawPageUrl = String(p.targetUrl || (p.slug ? `/pages/${p.slug}` : "")).trim();
-                      const pageUrl = formatHref(rawPageUrl);
-                      if (pageUrl) {
-                        pagesMap.set(pageUrl, String(p.title || pageUrl));
-                      }
-                    });
+                    const fixedPages = FIXED_SITE_PAGES;
+                    const sectionPages = HOME_SECTION_PAGES;
+                    const reservedUrls = new Set<string>([
+                      ...fixedPages.map((p) => p.url),
+                      ...sectionPages.map((p) => p.url),
+                    ]);
 
-                    const allPages = Array.from(pagesMap.entries())
-                      .map(([url, title]) => ({ url, title }))
-                      .sort((a, b) => a.title.localeCompare(b.title));
+                    const pagesSource = isPageTarget && record
+                      ? effectiveSectionPages.filter((p) => itemId(p) !== itemId(record))
+                      : effectiveSectionPages;
+
+                    const menuDynamicPages = isMenuTarget
+                      ? mapPublishedPagesForMenu(pagesSource, {
+                          parentId: values.parentId,
+                          allMenuItems,
+                          excludeUrls: reservedUrls,
+                        })
+                      : [];
+
+                    const dynamicPages = isMenuTarget
+                      ? menuDynamicPages
+                      : mapPublishedPagesToOptions(pagesSource, reservedUrls);
+
+                    const allPages = [...fixedPages, ...dynamicPages, ...sectionPages];
                     const currentVal = String(values[field] || "").trim();
-                    const isKnownPage = allPages.some((p) => p.url === currentVal);
+
+                    const inheritedMenuUrl = isMenuTarget
+                      ? buildMenuInheritancePath({
+                          title: values.title,
+                          slug: effectiveRecordSlug,
+                          parentId: values.parentId,
+                          allMenuItems,
+                        })
+                      : "";
+                    const defaultPageUrl = isPageTarget
+                      ? effectiveRecordSlug
+                        ? `/pages/${effectiveRecordSlug}`
+                        : "/pages/<slug>"
+                      : "";
+
+                    const matchedPage = allPages.find((p) => p.url === currentVal);
+
+                    const isDefaultMode =
+                      !customUrlFields[field] &&
+                      (isMenuTarget
+                        ? defaultUrlFields[field] === true ||
+                          !currentVal ||
+                          (defaultUrlFields[field] !== false &&
+                            (currentVal === inheritedMenuUrl ||
+                              (Boolean(effectiveRecordSlug) &&
+                                currentVal === `/${effectiveRecordSlug}`)))
+                        : isPageTarget
+                        ? defaultUrlFields[field] === true ||
+                          !currentVal ||
+                          (Boolean(effectiveRecordSlug) &&
+                            currentVal === `/pages/${effectiveRecordSlug}`)
+                        : false);
+
+                    const isCustomMode =
+                      customUrlFields[field] !== undefined
+                        ? customUrlFields[field]
+                        : !isDefaultMode && !matchedPage;
+
+                    const selectValue = isCustomMode
+                      ? "__custom__"
+                      : isDefaultMode
+                      ? "__default__"
+                      : matchedPage
+                      ? matchedPage.url
+                      : "__custom__";
+
+                    const displayInputValue = isDefaultMode
+                      ? isMenuTarget
+                        ? inheritedMenuUrl
+                        : defaultPageUrl
+                      : String(values[field] ?? "");
 
                     return (
                       <div className="space-y-2">
                         <div className="relative">
                           <select
-                            value={isKnownPage ? currentVal : "__custom__"}
+                            value={selectValue}
                             onChange={(e) => {
                               const val = e.target.value;
-                              if (val !== "__custom__") {
+                              if (val === "__default__") {
+                                setCustomUrlFields((prev) => ({ ...prev, [field]: false }));
+                                setDefaultUrlFields((prev) => ({ ...prev, [field]: true }));
+                                setLinkedDefaultPageSlugs((prev) => {
+                                  const next = { ...prev };
+                                  delete next[field];
+                                  return next;
+                                });
+                                setValue(field, isMenuTarget ? inheritedMenuUrl : "");
+                              } else if (val === "__custom__") {
+                                setCustomUrlFields((prev) => ({ ...prev, [field]: true }));
+                                setDefaultUrlFields((prev) => ({ ...prev, [field]: false }));
+                                setLinkedDefaultPageSlugs((prev) => {
+                                  const next = { ...prev };
+                                  delete next[field];
+                                  return next;
+                                });
+                              } else {
+                                setCustomUrlFields((prev) => ({ ...prev, [field]: false }));
+                                setDefaultUrlFields((prev) => ({ ...prev, [field]: false }));
+                                if (isMenuTarget) {
+                                  const matchedDyn = menuDynamicPages.find((p) => p.url === val);
+                                  if (matchedDyn?.isDefaultPage && matchedDyn.pageSlug) {
+                                    setLinkedDefaultPageSlugs((prev) => ({
+                                      ...prev,
+                                      [field]: matchedDyn.pageSlug,
+                                    }));
+                                  } else {
+                                    setLinkedDefaultPageSlugs((prev) => {
+                                      const next = { ...prev };
+                                      delete next[field];
+                                      return next;
+                                    });
+                                  }
+                                }
                                 setValue(field, val);
                                 const matched = allPages.find((p) => p.url === val);
                                 if (matched && (!values.title || values.title === "")) {
-                                  setValue("title", matched.title);
+                                  setValue("title", matched.title.replace(/\s*\(Section\)$/, ""));
                                 }
                               }
                             }}
                             className="w-full appearance-none rounded-xl border border-slate-200 bg-white px-3.5 py-2.5 pr-9 text-sm font-semibold text-slate-800 outline-none transition hover:border-slate-300 focus:border-[#1a5d9c] focus:ring-2 focus:ring-blue-100 shadow-2xs cursor-pointer"
                           >
+                            {isMenuTarget && (
+                              <option value="__default__">
+                                Default — Follow Inheritance Path ({inheritedMenuUrl || "/..."})
+                              </option>
+                            )}
+                            {isPageTarget && (
+                              <option value="__default__">
+                                Default Page URL ({defaultPageUrl})
+                              </option>
+                            )}
                             <option value="__custom__">Custom URL / External Link (Type below)...</option>
 
-                            <optgroup label="Website Pages">
-                              {allPages.map((page) => (
-                                <option key={page.url} value={page.url}>
+                            <optgroup label="Fixed Website Pages">
+                              {fixedPages.map((page) => (
+                                <option key={`fixed-${page.url}`} value={page.url}>
+                                  {page.title} ({page.url})
+                                </option>
+                              ))}
+                            </optgroup>
+
+                            {dynamicPages.length > 0 && (
+                              <optgroup label="Pages (From Page Management)">
+                                {dynamicPages.map((page) => (
+                                  <option key={`page-${page.url}`} value={page.url}>
+                                    {page.title} ({page.url})
+                                  </option>
+                                ))}
+                              </optgroup>
+                            )}
+
+                            <optgroup label="Homepage Sections">
+                              {sectionPages.map((page) => (
+                                <option key={`section-${page.url}`} value={page.url}>
                                   {page.title} ({page.url})
                                 </option>
                               ))}
@@ -911,15 +1160,32 @@ export function RecordDialog({
 
                         <input
                           type="text"
-                          required={required && !isKnownPage}
-                          disabled={isKnownPage}
-                          placeholder="e.g. /pages/about-us or https://external-link.com"
-                          value={String(values[field] ?? "")}
-                          onChange={(event) => setValue(field, event.target.value)}
-                          className="w-full rounded-xl border border-slate-200 px-3.5 py-2.5 text-sm font-medium text-slate-800 outline-none transition focus:border-[#1a5d9c] focus:ring-2 focus:ring-blue-100 shadow-2xs disabled:bg-slate-100 disabled:text-slate-400 disabled:cursor-not-allowed"
+                          required={required && isCustomMode}
+                          disabled={!isCustomMode}
+                          placeholder={
+                            isMenuTarget
+                              ? "e.g. /about/chairman-message or https://external-link.com"
+                              : "e.g. /pages/about-us or https://external-link.com"
+                          }
+                          value={displayInputValue}
+                          onChange={(event) => {
+                            setCustomUrlFields((prev) => ({ ...prev, [field]: true }));
+                            setDefaultUrlFields((prev) => ({ ...prev, [field]: false }));
+                            setLinkedDefaultPageSlugs((prev) => {
+                              const next = { ...prev };
+                              delete next[field];
+                              return next;
+                            });
+                            setValue(field, event.target.value);
+                          }}
+                          className="w-full rounded-xl border border-slate-200 px-3.5 py-2.5 text-sm font-medium text-slate-800 outline-none transition focus:border-[#1a5d9c] focus:ring-2 focus:ring-blue-100 shadow-2xs disabled:bg-slate-100 disabled:text-slate-500 disabled:cursor-not-allowed"
                         />
                         <p className="text-[11px] text-slate-400">
-                          Pick a page from the dropdown list, or type a custom internal/external URL above.
+                          {isMenuTarget
+                            ? `Default mode follows the menu link inheritance path (${inheritedMenuUrl || "/..."}). Pick a page or select Custom URL to override.`
+                            : isPageTarget
+                            ? `Default mode uses ${defaultPageUrl}. Select a destination or Custom URL to redirect elsewhere.`
+                            : "Pick a fixed page or Page Management record from the dropdown list, or select Custom URL to type an internal/external URL above."}
                         </p>
                       </div>
                     );
@@ -1078,62 +1344,7 @@ export function RecordDialog({
                   </div>
                 ) : type === "select" ? (
                   (() => {
-                    const isGalleryEventType = resource.key === "gallery" && field === "eventType";
-                    const isGalleryDirectory = resource.key === "gallery" && field === "directory";
                     const currentVal = String(values[field] ?? "");
-
-                    const getAutoEventType = (dir: string): string => {
-                      if (!dir) return "";
-                      const clean = dir.trim();
-                      if (clean === "Settings/Icons" || clean.endsWith("/Icons") || clean.toLowerCase() === "icons") return "Icons";
-                      if (clean === "Settings/Logos" || clean.endsWith("/Logos") || clean.toLowerCase() === "logos") return "Logos";
-                      if (clean === "Settings/Home" || clean.endsWith("/Home") || clean.toLowerCase() === "home") return "Home";
-                      if (clean.startsWith("Settings")) return "Settings";
-                      if (clean === "Documents/Admission") return "AdmissionDocuments";
-                      if (clean.startsWith("Documents")) return "Documents";
-                      if (clean.startsWith("Album/")) {
-                        const sub = clean.slice("Album/".length);
-                        if (sub) return sub;
-                      }
-                      if (clean === "Album") return "General";
-                      if (clean === "PressRelease") return "PressRelease";
-                      if (clean.toLowerCase() === "others") return "Others";
-                      return clean;
-                    };
-
-                    const getAutoDirectory = (evt: string): string => {
-                      if (!evt) return "";
-                      if (evt === "Others") return "Others";
-                      if (evt === "Icons") return "Settings/Icons";
-                      if (evt === "Logos") return "Settings/Logos";
-                      if (evt === "Home") return "Settings/Home";
-                      if (evt === "Settings") return "Settings/Logos";
-                      if (evt === "Documents") return "Documents/General";
-                      if (evt === "AdmissionDocuments") return "Documents/Admission";
-                      if (evt === "News" || evt === "PressRelease") return "PressRelease";
-                      if (["Events", "Hostel", "Infrastructure", "Empowerment", "Competitions", "Partners", "Achievements", "Reviews", "Awareness", "Sports", "Activities", "Campus", "Arts", "Celebration", "Academic"].includes(evt)) {
-                        return `Album/${evt}`;
-                      }
-                      if (evt === "General") return "Album";
-                      return evt;
-                    };
-
-                    const handleSelectDirectory = (val: string) => {
-                      setValue("directory", val);
-                      const autoEvt = getAutoEventType(val);
-                      if (autoEvt) {
-                        setValue("eventType", autoEvt);
-                      }
-                    };
-
-                    const handleSelectEventType = (val: string) => {
-                      setValue("eventType", val);
-                      const autoDir = getAutoDirectory(val);
-                      if (autoDir) {
-                        setValue("directory", autoDir);
-                      }
-                    };
-
                     const optionsList = resource.options?.[field] || [];
 
                     return (
@@ -1141,16 +1352,7 @@ export function RecordDialog({
                         <select
                           required={required}
                           value={currentVal}
-                          onChange={(event) => {
-                            const val = event.target.value;
-                            if (isGalleryDirectory) {
-                              handleSelectDirectory(val);
-                            } else if (isGalleryEventType) {
-                              handleSelectEventType(val);
-                            } else {
-                              setValue(field, val);
-                            }
-                          }}
+                          onChange={(event) => setValue(field, event.target.value)}
                           className="w-full appearance-none rounded-xl border border-slate-200 bg-white px-3.5 py-2.5 pr-9 text-sm font-semibold text-slate-800 outline-none transition hover:border-slate-300 focus:border-[#1a5d9c] focus:ring-2 focus:ring-blue-100 shadow-2xs cursor-pointer"
                         >
                           <option value="" disabled className="text-slate-400">
@@ -1158,7 +1360,9 @@ export function RecordDialog({
                           </option>
                           {optionsList.map((opt) => (
                             <option key={opt} value={opt} className="text-slate-800 py-1 font-medium">
-                              {opt}
+                              {isGalleryResource && field === "eventType"
+                                ? formatAdminGalleryEventTypeOption(opt)
+                                : opt}
                             </option>
                           ))}
                         </select>
@@ -1194,7 +1398,7 @@ export function RecordDialog({
                               className="hidden"
                             />
                           </label>
-                          {!isGalleryResource && (
+                          {allowGalleryPicker && (
                             <button
                               type="button"
                               onClick={() => setGalleryPickerField(field)}
@@ -1280,7 +1484,7 @@ export function RecordDialog({
         </div>
       </form>
 
-      {!isGalleryResource && (
+      {allowGalleryPicker && (
         <CloudinaryGalleryModal
           isOpen={Boolean(galleryPickerField)}
           onClose={() => setGalleryPickerField(null)}

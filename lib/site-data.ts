@@ -1,6 +1,7 @@
 import { checkBackendHealth, getOptionalApi, unwrapCollection, unwrapSetting, type ApiRecord, type PaginatedData } from "@/lib/api-client";
 import { formatHref, getAssetUrl } from "@/lib/utils";
 import { DEFAULT_ASSETS } from "@/lib/config";
+import { buildMenuInheritancePath } from "@/lib/site-pages";
 import {
   staticSchoolSettings,
   staticMenuItems,
@@ -11,7 +12,6 @@ import {
 
 export const DEFAULT_HERO_IMAGE = DEFAULT_ASSETS.heroImage;
 export const DEFAULT_LOGO = DEFAULT_ASSETS.logo;
-export const DEFAULT_SECONDARY_LOGO = DEFAULT_ASSETS.secondaryLogo;
 export const DEFAULT_CREST_LOGO = DEFAULT_ASSETS.crestLogo;
 export const DEFAULT_INTRO_VIDEO = DEFAULT_ASSETS.introVideo;
 
@@ -19,8 +19,6 @@ export type SiteRecord = ApiRecord;
 
 export interface SiteLogoSetting {
   logoUrl?: string;
-  secondaryLogoUrl?: string;
-  showSecondaryLogo?: boolean;
   logoText?: string;
   logoSubText?: string;
   [key: string]: unknown;
@@ -45,15 +43,6 @@ export interface TrustBoardSetting {
   enabled?: boolean;
 }
 
-export interface AcademicPartnerSetting {
-  title?: string;
-  subtitle?: string;
-  logoUrl?: string;
-  description?: string;
-  linkUrl?: string;
-  enabled?: boolean;
-}
-
 export interface WhatsAppSetting {
   enabled?: boolean;
   phone?: string;
@@ -68,6 +57,10 @@ export interface PopupBannerSetting {
   enabled?: boolean;
   delaySeconds?: number;
   imageUrl?: string;
+  imageUrls?: string[];
+  pageTurnEnabled?: boolean;
+  pageTurnIntervalSeconds?: number;
+  pageTurnAnimation?: boolean;
   showTitle?: boolean;
   title?: string;
   subtitle?: string;
@@ -80,7 +73,7 @@ export interface PopupBannerSetting {
   imageFit?: "contain" | "cover" | "fill";
   imagePosition?: "center" | "top" | "bottom";
   aspectRatio?: "auto" | "16/9" | "16/10" | "4/3" | "1/1" | "3/2" | "2/1";
-  bannerStyle?: "card" | "full-bleed" | "side-by-side" | "concept1" | "concept2" | "concept3" | "concept4";
+  bannerStyle?: "card" | "full-bleed" | "side-by-side" | "concept1" | "concept2" | "concept3" | "concept4" | "flipbook";
   showInlineForm?: boolean;
   imageBorderRadius?: number;
   showImageZoomOnClick?: boolean;
@@ -138,11 +131,15 @@ export function buildMenuHierarchy(flatItems: any[]): ApiMenuItem[] {
   const idToNodeMap = new Map<string, ApiMenuItem>();
 
   validItems.forEach((item) => {
+    const explicitUrl = String(item.targetUrl || item.linkUrl || item.redirectUrl || "").trim();
     const targetUrl =
-      item.targetUrl ||
-      item.linkUrl ||
-      item.redirectUrl ||
-      (item.slug ? `/${item.slug}` : "/");
+      explicitUrl ||
+      buildMenuInheritancePath({
+        title: item.title || item.heading,
+        slug: item.slug,
+        parentId: item.parentId,
+        allMenuItems: validItems,
+      });
 
     const node: ApiMenuItem = {
       _id: String(item._id || item.menuId || item.id),
@@ -197,7 +194,6 @@ export interface SiteData {
   site_logo?: SiteLogoSetting;
   certified_board?: CertifiedBoardSetting;
   trust_board?: TrustBoardSetting;
-  academic_partner?: AcademicPartnerSetting;
   developer?: DeveloperSetting;
   backendConnected?: boolean;
   whatsapp?: WhatsAppSetting;
@@ -219,11 +215,16 @@ export async function getSiteData(): Promise<SiteData> {
           ? fallback.menuitems
           : []) as SiteRecord[];
     const fallbackMenuitemsTree = buildMenuHierarchy(rawFallbackMenuitems);
-    const fallbackGallery = (staticGalleryItems.length > 0
+    const fallbackGallery = ((staticGalleryItems.length > 0
       ? staticGalleryItems
       : Array.isArray(fallback.gallery)
         ? (fallback.gallery as SiteRecord[])
-        : []) as SiteRecord[];
+        : []) as SiteRecord[]).filter(
+          (item: SiteRecord) =>
+            item &&
+            item.isPublished !== false &&
+            String(item.isPublished ?? "").trim().toLowerCase() !== "false",
+        );
     const fallbackReviews = (staticReviews.length > 0
       ? staticReviews
       : Array.isArray(fallback.reviews)
@@ -234,19 +235,19 @@ export async function getSiteData(): Promise<SiteData> {
       : Array.isArray(fallback.news)
         ? (fallback.news as SiteRecord[])
         : []) as SiteRecord[]).filter((item: any) => {
-      if (!item) return false;
-      const s = String(item.status || "").trim().toLowerCase();
-      if (s === "active") return true;
-      if (s === "inactive") return false;
-      return item.isPublished === true;
-    });
+          if (!item) return false;
+          const s = String(item.status || "").trim().toLowerCase();
+          if (s === "active") return true;
+          if (s === "inactive") return false;
+          return item.isPublished === true;
+        });
 
     return {
       ...fallback,
       backendConnected: false,
       developer: (fallback.developer as DeveloperSetting) || {
         name: "EZ Softech",
-        url: "https://ezsoftapp.in",
+        url: "https://www.ezsofttech.in",
         label: "Crafted by",
         showBackendStatus: true,
       },
@@ -260,7 +261,7 @@ export async function getSiteData(): Promise<SiteData> {
     };
   }
 
-  // Backend IS attached -> attempt to load live data, with graceful fallback to @/data if calls fail or time out
+  // Backend IS connected -> load strictly from live DB / API (never mix in static @/data fallbacks)
   const [
     siteResponse,
     newsResponse,
@@ -270,20 +271,16 @@ export async function getSiteData(): Promise<SiteData> {
   ] = await Promise.all([
     getOptionalApi<SiteData | { value?: SiteData; _doc?: { value?: SiteData } }>("/school-settings/datasource"),
     getOptionalApi<SiteRecord[] | PaginatedData<SiteRecord>>("/news", { limit: 50, page: 1, sortOrder: "desc", status: "Active" }),
-    getOptionalApi<SiteRecord[] | PaginatedData<SiteRecord>>("/gallery", { limit: 500, page: 1, sortOrder: "desc" }),
+    getOptionalApi<SiteRecord[] | PaginatedData<SiteRecord>>("/gallery", { limit: 500, page: 1, sortOrder: "desc", isPublished: "true", eventType: "Album" }),
     getOptionalApi<SiteRecord[] | PaginatedData<SiteRecord>>("/reviews", { limit: 50, page: 1, sortOrder: "desc", isApproved: "true" }),
     getOptionalApi<SiteRecord[] | PaginatedData<SiteRecord>>("/menu-items", { publishedOnly: "true" }),
   ]);
 
   const rawSite = siteResponse ? unwrapSetting<SiteData>(siteResponse) : null;
-  const siteData = (rawSite && Object.keys(rawSite).length > 0)
-    ? rawSite
-    : (staticSchoolSettings as unknown as SiteData);
+  const siteData: SiteData = rawSite && typeof rawSite === "object" ? rawSite : ({} as SiteData);
 
   const apiNews = unwrapCollection(newsResponse);
-  const rawNews = apiNews.length > 0
-    ? apiNews
-    : (staticNews.length > 0 ? (staticNews as SiteRecord[]) : (siteData.news || []));
+  const rawNews = newsResponse ? apiNews : [];
   const finalNews = rawNews.filter((item: any) => {
     if (!item) return false;
     const s = String(item.status || "").trim().toLowerCase();
@@ -292,29 +289,23 @@ export async function getSiteData(): Promise<SiteData> {
     return item.isPublished === true;
   });
 
-  const apiGallery = unwrapCollection(galleryResponse);
-  const finalGallery = apiGallery.length > 0
-    ? apiGallery
-    : (staticGalleryItems.length > 0 ? (staticGalleryItems as SiteRecord[]) : (siteData.gallery || []));
+  const apiGallery = unwrapCollection<Record<string, unknown>>(galleryResponse);
+  const finalGallery = (galleryResponse ? apiGallery : []).filter((item) => {
+    if (!item) return false;
+    const rawType = String(item.eventType || "").trim().toLowerCase();
+    return item.isPublished === true && rawType !== "pressrelease";
+  });
 
   const apiReviews = unwrapCollection(reviewsResponse);
-  const finalReviews = apiReviews.length > 0
-    ? apiReviews
-    : (staticReviews.length > 0 ? (staticReviews as SiteRecord[]) : (siteData.reviews || []));
+  const finalReviews = reviewsResponse ? apiReviews : [];
 
   const apiMenuItems = unwrapCollection(menuItemsResponse);
-  const menuList = apiMenuItems.length > 0
-    ? apiMenuItems
-    : (Array.isArray(siteData.menuitems) && siteData.menuitems.length > 0
-        ? siteData.menuitems
-        : (staticMenuItems as SiteRecord[]));
+  const menuList = menuItemsResponse ? apiMenuItems : [];
   const finalMenuItems = buildMenuHierarchy(menuList as SiteRecord[]);
 
   const siteLogoFromDb = siteData.site_logo;
 
-  const homeList = (Array.isArray(siteData.home) && siteData.home.length > 0)
-    ? siteData.home
-    : (staticSchoolSettings.home || []);
+  const homeList = Array.isArray(siteData.home) ? siteData.home : [];
   const updatedHome = homeList.map((item, idx) => {
     if (idx === 0 && siteLogoFromDb) {
       const currentIdentity = (item.identity as Record<string, unknown>) || {};
@@ -344,10 +335,10 @@ export async function getSiteData(): Promise<SiteData> {
 
   return {
     ...siteData,
-    backendConnected: Boolean(siteResponse),
+    backendConnected: true,
     developer: (siteData.developer as DeveloperSetting) || {
       name: "EZ Softech",
-      url: "https://ezsoftapp.in",
+      url: "https://www.ezsofttech.in",
       label: "Crafted by",
       showBackendStatus: true,
     },
@@ -481,15 +472,15 @@ export function processHtmlAssetUrls(html?: string | null): string {
   // Replace known offline domain broken assets
   processed = processed.replace(
     /\bsrc=["']https?:\/\/(?:www\.)?indianpublicschool\.in\/admin\/uploads\/images\/1633327180270chairmain[^"']*["']/gi,
-    'src="/assets/Settings/Home/Chairman.jpeg"'
+    `src="${DEFAULT_ASSETS.chairmanImage}"`
   );
   processed = processed.replace(
     /\bsrc=["']https?:\/\/(?:www\.)?indianpublicschool\.in\/admin\/uploads\/images\/1632135409542director[^"']*["']/gi,
-    'src="/assets/Settings/Home/Director.jpeg"'
+    `src="${DEFAULT_ASSETS.directorImage}"`
   );
   processed = processed.replace(
     /\bsrc=["']https?:\/\/(?:www\.)?indianpublicschool\.in\/admin\/uploads\/images\/1633335421791download[^"']*["']/gi,
-    'src="/assets/Settings/Home/hero-campus.png"'
+    `src="${DEFAULT_ASSETS.heroImage}"`
   );
   processed = processed.replace(
     /\bhref=["']https?:\/\/(?:www\.)?indianpublicschool\.in\/index\.php\/Home\/blog_details\/[^"']*["']/gi,
@@ -876,6 +867,7 @@ export function getWhatsAppConfig(siteData?: SiteData | null): Required<WhatsApp
 }
 
 export function getPopupBannerConfig(siteData?: SiteData | null): Required<PopupBannerSetting> {
+  const isOnline = siteData?.backendConnected !== false;
   const home = siteData?.home?.[0] as SiteRecord | undefined;
   const identityObj = (home?.identity as SiteRecord | undefined) ?? {};
   const pb = {
@@ -883,13 +875,33 @@ export function getPopupBannerConfig(siteData?: SiteData | null): Required<Popup
     ...((identityObj?.popupBanner as PopupBannerSetting | undefined) ?? {}),
   };
 
-  const enabled = pb.enabled !== false;
+  const rawDbImages = Array.isArray(pb.imageUrls)
+    ? pb.imageUrls.filter((u): u is string => typeof u === "string" && u.trim().length > 0).map((u) => u.trim())
+    : [];
+  const rawDbImage = text(pb.imageUrl).trim();
+  const baseImageList = rawDbImages.length > 0
+    ? rawDbImages
+    : rawDbImage
+      ? [rawDbImage]
+      : isOnline
+        ? []
+        : [DEFAULT_ASSETS.popupImage];
+
+  const resolvedImageUrls = baseImageList
+    .map((raw) => imageUrl(raw) || getAssetUrl(raw) || raw)
+    .filter((u): u is string => Boolean(u));
+  const resolvedImageUrl = resolvedImageUrls[0] || "";
+
+  const enabled = isOnline ? pb.enabled === true || (pb.enabled !== false && resolvedImageUrls.length > 0) : pb.enabled !== false;
   const delaySeconds = typeof pb.delaySeconds === "number" ? pb.delaySeconds : (Number(pb.delaySeconds) || 1);
-  let rawImageUrl = pb.imageUrl !== undefined && text(pb.imageUrl).trim() !== "" ? text(pb.imageUrl).trim() : "/assets/Settings/Home/Hero-2.png";
-  if (!rawImageUrl.trim()) {
-    rawImageUrl = "/assets/Settings/Home/Hero-5.png";
-  }
-  const resolvedImageUrl = imageUrl(rawImageUrl) || getAssetUrl(rawImageUrl) || rawImageUrl || "/assets/Settings/Home/Hero-2.png";
+  const pageTurnEnabled = pb.pageTurnEnabled !== false;
+  const rawTurnInterval = typeof pb.pageTurnIntervalSeconds === "number"
+    ? pb.pageTurnIntervalSeconds
+    : Number(pb.pageTurnIntervalSeconds);
+  const pageTurnIntervalSeconds = Number.isFinite(rawTurnInterval) && rawTurnInterval >= 1
+    ? Math.min(60, Math.round(rawTurnInterval))
+    : 4;
+  const pageTurnAnimation = pb.pageTurnAnimation !== false;
   const showTitle = pb.showTitle !== false;
   const rawTitle = pb.title !== undefined ? text(pb.title).trim() : "";
   const title = showTitle ? (rawTitle !== "" ? rawTitle : "Enquiry") : "";
@@ -898,15 +910,17 @@ export function getPopupBannerConfig(siteData?: SiteData | null): Required<Popup
   const closeButtonText = text(pb.closeButtonText) || "Close";
   const onlyOncePerSession = pb.onlyOncePerSession === true;
   const modalWidth = (["sm", "md", "lg", "xl", "full", "custom"].includes(pb.modalWidth || "") ? pb.modalWidth : "lg") as "sm" | "md" | "lg" | "xl" | "full" | "custom";
-  const imageWidth = typeof pb.imageWidth === "number" ? pb.imageWidth : (Number(pb.imageWidth) || 600);
-  const imageMaxHeight = typeof pb.imageMaxHeight === "number" ? pb.imageMaxHeight : (Number(pb.imageMaxHeight) || 400);
-  const imageFit = (pb.imageFit === "contain" || pb.imageFit === "fill") ? pb.imageFit : "cover";
+  const parsedImgWidth = typeof pb.imageWidth === "number" ? pb.imageWidth : Number(pb.imageWidth);
+  const imageWidth = Number.isFinite(parsedImgWidth) && parsedImgWidth > 0 ? parsedImgWidth : 0;
+  const parsedImgHeight = typeof pb.imageMaxHeight === "number" ? pb.imageMaxHeight : Number(pb.imageMaxHeight);
+  const imageMaxHeight = Number.isFinite(parsedImgHeight) && parsedImgHeight > 0 ? parsedImgHeight : 0;
+  const imageFit = (pb.imageFit === "cover" || pb.imageFit === "fill") ? pb.imageFit : "contain";
   const imagePosition = (pb.imagePosition === "top" || pb.imagePosition === "bottom") ? pb.imagePosition : "center";
-  const aspectRatio = (["16/9", "16/10", "4/3", "1/1", "3/2", "2/1"].includes(pb.aspectRatio || "") ? pb.aspectRatio : "16/10") as "auto" | "16/9" | "16/10" | "4/3" | "1/1" | "3/2" | "2/1";
+  const aspectRatio = (["auto", "16/9", "16/10", "4/3", "1/1", "3/2", "2/1"].includes(pb.aspectRatio || "") ? pb.aspectRatio : "auto") as "auto" | "16/9" | "16/10" | "4/3" | "1/1" | "3/2" | "2/1";
   let rawStyle: string = pb.bannerStyle || "concept1";
   if (rawStyle === "concept5") rawStyle = "concept3";
   if (rawStyle === "concept6") rawStyle = "concept4";
-  const bannerStyle = (["card", "full-bleed", "side-by-side", "concept1", "concept2", "concept3", "concept4"].includes(rawStyle) ? rawStyle : "concept1") as "card" | "full-bleed" | "side-by-side" | "concept1" | "concept2" | "concept3" | "concept4";
+  const bannerStyle = (["card", "full-bleed", "side-by-side", "concept1", "concept2", "concept3", "concept4", "flipbook"].includes(rawStyle) ? rawStyle : "concept1") as "card" | "full-bleed" | "side-by-side" | "concept1" | "concept2" | "concept3" | "concept4" | "flipbook";
   const showInlineForm = pb.showInlineForm === true || bannerStyle === "concept3";
   const imageBorderRadius = typeof pb.imageBorderRadius === "number" ? pb.imageBorderRadius : (Number(pb.imageBorderRadius) || 24);
   const showImageZoomOnClick = pb.showImageZoomOnClick !== false;
@@ -915,6 +929,10 @@ export function getPopupBannerConfig(siteData?: SiteData | null): Required<Popup
     enabled,
     delaySeconds,
     imageUrl: resolvedImageUrl,
+    imageUrls: resolvedImageUrls,
+    pageTurnEnabled,
+    pageTurnIntervalSeconds,
+    pageTurnAnimation,
     showTitle,
     title,
     subtitle,

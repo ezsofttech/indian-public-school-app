@@ -29,13 +29,13 @@ export function PageLoader({
   const initialLogo =
     logoUrl ||
     DEFAULT_ASSETS.crestLogo ||
-    "/assets/Settings/Logos/IPSStandardLogo.png";
+    "/assets/images/IPSStandardLogo.png";
 
   const [currentLogo, setCurrentLogo] = useState<string>(initialLogo);
 
   const handleLogoError = () => {
-    if (currentLogo !== "/assets/Settings/Logos/IPSStandardLogo.png") {
-      setCurrentLogo("/assets/Settings/Logos/IPSStandardLogo.png");
+    if (currentLogo !== "/assets/images/IPSStandardLogo.png") {
+      setCurrentLogo("/assets/images/IPSStandardLogo.png");
     }
   };
 
@@ -164,7 +164,6 @@ export function PageLoader({
         )}
         style={{ borderRadius: "var(--badge-radius, 9999px)" }}
       >
-        <Sparkles className="size-2 text-[var(--gold)] animate-pulse" />
         <span>
           {displayMessage.toLowerCase().includes("indian public school")
             ? "Learn · Lead · Inspire"

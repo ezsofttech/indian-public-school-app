@@ -24,9 +24,9 @@ import {
 } from "lucide-react";
 import { FileViewerModal } from "@/components/ui/FileViewerModal";
 import { getAssetUrl, isExternalUrl } from "@/lib/utils";
-import { isPdfFile, isDocumentFile } from "@/lib/file-preview";
+import { isPdfFile, isDocumentFile, isImageFile, isWordFile, isExcelFile } from "@/lib/file-preview";
 import { getSectionBadge } from "@/lib/sequence-serializer";
-import { DEFAULT_HERO_IMAGE, DEFAULT_CREST_LOGO, DEFAULT_SECONDARY_LOGO, homeData, imageUrl, isBannerLogoUrl } from "@/lib/site-data";
+import { DEFAULT_HERO_IMAGE, DEFAULT_CREST_LOGO, homeData, imageUrl, isBannerLogoUrl } from "@/lib/site-data";
 import { useSiteData } from "@/components/site/SiteDataProvider";
 import { generateDisclosureHtmlTemplate } from "@/lib/pdf-template";
 
@@ -85,12 +85,6 @@ export function PublicDisclosureView({
     (headerConfig.logoUrl ? String(headerConfig.logoUrl).trim() : "") ||
     "/assets/Settings/Logos/IPSLogo.png";
 
-  const rawSecLogo = (siteLogo.secondaryLogoUrl ? String(siteLogo.secondaryLogoUrl).trim() : "") ||
-    (headerConfig.secondaryLogoUrl ? String(headerConfig.secondaryLogoUrl).trim() : "") ||
-    DEFAULT_SECONDARY_LOGO;
-
-  const showSec = siteLogo.showSecondaryLogo !== false && headerConfig.showSecondaryLogo !== false;
-
   const [sections] = useState<DisclosureSectionData[]>(initialSections);
   const [expandedSections, setExpandedSections] = useState<Record<string, boolean>>(() => {
     // Default all expanded
@@ -105,6 +99,16 @@ export function PublicDisclosureView({
   const [previewUrl, setPreviewUrl] = useState<string | null>(null);
   const [previewHtml, setPreviewHtml] = useState<string | null>(null);
   const [previewTitle, setPreviewTitle] = useState("");
+  const [previewFileType, setPreviewFileType] = useState<string | undefined>(undefined);
+
+  const openDocumentPreview = useCallback((url: string, title: string, viewType?: "PDF" | "LINK") => {
+    const inferredPdf =
+      viewType === "PDF" && !isImageFile(url, title) && !isWordFile(url, title) && !isExcelFile(url, title);
+    setPreviewHtml(null);
+    setPreviewUrl(url);
+    setPreviewTitle(title || "Mandatory Disclosure Document");
+    setPreviewFileType(inferredPdf ? "pdf" : undefined);
+  }, []);
 
   const toggleSection = (key: string) => {
     setExpandedSections((prev) => ({
@@ -122,8 +126,6 @@ export function PublicDisclosureView({
         schoolCode,
         pageTitle,
         logoUrl: imageUrl(bannerLogo) || "/assets/Settings/Logos/IPSLogo.png",
-        secondaryLogoUrl: imageUrl(rawSecLogo) || DEFAULT_SECONDARY_LOGO,
-        showSecondaryLogo: showSec,
       });
       setPreviewUrl(null);
       setPreviewHtml(html);
@@ -131,7 +133,7 @@ export function PublicDisclosureView({
     } catch (err) {
       console.error("Failed to generate document print template:", err);
     }
-  }, [sections, schoolName, affiliationNo, schoolCode, pageTitle, bannerLogo, rawSecLogo, showSec]);
+  }, [sections, schoolName, affiliationNo, schoolCode, pageTitle, bannerLogo]);
 
   const allExpanded = useMemo(() => {
     return sections.length > 0 && sections.every((s) => expandedSections[s.sectionKey] !== false);
@@ -402,10 +404,7 @@ export function PublicDisclosureView({
                                       ) : (
                                         <button
                                           type="button"
-                                          onClick={() => {
-                                            setPreviewUrl(resolvedUrl);
-                                            setPreviewTitle(row.title || "Mandatory Disclosure Document");
-                                          }}
+                                          onClick={() => openDocumentPreview(resolvedUrl, row.title, row.view?.type)}
                                           className="w-full inline-flex items-center justify-center gap-2 bg-primary text-primary-foreground hover:opacity-90 py-2.5 px-4 text-xs font-bold rounded-xl shadow-xs transition-all cursor-pointer"
                                         >
                                           <FileText size={14} />
@@ -503,10 +502,7 @@ export function PublicDisclosureView({
                                             ) : (
                                               <button
                                                 type="button"
-                                                onClick={() => {
-                                                  setPreviewUrl(resolvedUrl);
-                                                  setPreviewTitle(row.title || "Mandatory Disclosure Document");
-                                                }}
+                                                onClick={() => openDocumentPreview(resolvedUrl, row.title, row.view?.type)}
                                                 className="inline-flex items-center justify-center gap-1.5 bg-primary text-primary-foreground hover:opacity-90 px-3.5 py-1.5 text-xs font-bold transition-all shadow-xs hover:shadow-md hover:scale-[1.02] active:scale-[0.98] border border-primary/20 group cursor-pointer"
                                                 style={{ borderRadius: "var(--btn-radius, 0.75rem)" }}
                                               >
@@ -544,10 +540,12 @@ export function PublicDisclosureView({
           onClose={() => {
             setPreviewUrl(null);
             setPreviewHtml(null);
+            setPreviewFileType(undefined);
           }}
           url={previewUrl}
           htmlContent={previewHtml ?? undefined}
           title={previewTitle || "Mandatory Disclosure Document"}
+          fileType={previewFileType}
         />
       )}
     </div>

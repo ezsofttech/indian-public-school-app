@@ -6,7 +6,6 @@ import {
   SlidersHorizontal,
   List,
   Workflow,
-  Grid,
   Plus,
   Search,
   Trash2,
@@ -32,11 +31,10 @@ import {
   Power,
   Award,
   Building2,
-  GraduationCap,
   EyeOff,
 } from "lucide-react";
 import { CloudinaryGalleryModal } from "@/components/admin/CloudinaryGalleryModal";
-import { DEFAULT_LOGO, DEFAULT_SECONDARY_LOGO, imageUrl, isBannerLogoUrl } from "@/lib/site-data";
+import { DEFAULT_LOGO, imageUrl, isBannerLogoUrl } from "@/lib/site-data";
 import { RecordItem, Resource, PaginationMeta, QueryParamsState } from "../types/admin.types";
 import { API_URL, resourcePath } from "../config/admin.config";
 import { asPaginatedPayload, isSuperAdminRole, itemId, formatValue, getPreviewUrl } from "../utils/admin.helpers";
@@ -45,6 +43,104 @@ import { HomePreviewModal } from "../modals/HomePreviewModal";
 import { SmartFileThumbnail } from "@/components/ui/SmartFileThumbnail";
 import { FileUploadProgressLoader, FileUploadStatus } from "@/components/ui/FileUploadProgressLoader";
 import { toCleanRelativeAssetPath, formatHref } from "@/lib/utils";
+import {
+  FIXED_SITE_PAGES,
+  HOME_SECTION_PAGES,
+  buildMenuInheritancePath,
+  mapPublishedPagesToOptions,
+  normalizePageUrl,
+} from "@/lib/site-pages";
+import { formatAdminGalleryEventTypeOption } from "@/lib/gallery-utils";
+import { useToast } from "@/contexts/toast-context";
+
+function PublishedStatusControl({
+  isPublished,
+  canEdit,
+  isAbandoned = false,
+  updating = false,
+  compact = false,
+  onChange,
+}: {
+  isPublished: boolean;
+  canEdit: boolean;
+  isAbandoned?: boolean;
+  updating?: boolean;
+  compact?: boolean;
+  onChange?: (nextPublished: boolean) => Promise<void> | void;
+}) {
+  if (isAbandoned) {
+    return (
+      <span
+        className={`inline-flex items-center gap-1.5 rounded-full border border-amber-200 bg-amber-50 font-bold text-amber-800 shadow-2xs tracking-wide ${
+          compact ? "px-2 py-0.5 text-[10px]" : "px-3 py-1 text-xs"
+        }`}
+      >
+        <span className="h-1.5 w-1.5 rounded-full shrink-0 bg-amber-500" />
+        <span>Abandon</span>
+      </span>
+    );
+  }
+
+  const pubStr = isPublished ? "Published" : "Draft";
+  const sizeBadgeClasses = compact ? "px-2.5 py-0.5 text-[11px]" : "px-3 py-1 text-xs";
+
+  if (canEdit && onChange) {
+    return (
+      <button
+        type="button"
+        disabled={updating}
+        onClick={(e) => {
+          e.stopPropagation();
+          void onChange(!isPublished);
+        }}
+        className={`inline-flex items-center gap-1.5 rounded-full font-bold border shadow-2xs tracking-wide transition shrink-0 cursor-pointer disabled:opacity-60 disabled:cursor-wait ${sizeBadgeClasses} ${
+          isPublished
+            ? "border-emerald-200 bg-emerald-50 text-emerald-800 hover:bg-emerald-100 hover:border-emerald-300"
+            : "border-rose-200 bg-rose-50 text-rose-800 hover:bg-rose-100 hover:border-rose-300"
+        }`}
+        title={isPublished ? "Published — click to switch to Draft" : "Draft — click to switch to Published"}
+        aria-label={`Status: ${pubStr}. Click to switch to ${isPublished ? "Draft" : "Published"}`}
+      >
+        {updating ? (
+          <LoaderCircle
+            size={compact ? 11 : 12}
+            className={`animate-spin shrink-0 ${
+              isPublished ? "text-emerald-600" : "text-rose-600"
+            }`}
+          />
+        ) : (
+          <span
+            className={`h-2 w-2 rounded-full shrink-0 ${
+              isPublished
+                ? "bg-emerald-500 shadow-xs shadow-emerald-400 animate-pulse"
+                : "bg-rose-500 shadow-xs shadow-rose-400"
+            }`}
+          />
+        )}
+        <span>{pubStr}</span>
+      </button>
+    );
+  }
+
+  return (
+    <span
+      className={`inline-flex items-center gap-1.5 rounded-full font-bold border shadow-2xs tracking-wide shrink-0 ${sizeBadgeClasses} ${
+        isPublished
+          ? "border-emerald-200 bg-emerald-50 text-emerald-800"
+          : "border-rose-200 bg-rose-50 text-rose-800"
+      }`}
+    >
+      <span
+        className={`h-2 w-2 rounded-full shrink-0 ${
+          isPublished
+            ? "bg-emerald-500 shadow-xs shadow-emerald-400 animate-pulse"
+            : "bg-rose-500 shadow-xs shadow-rose-400"
+        }`}
+      />
+      <span>{pubStr}</span>
+    </span>
+  );
+}
 
 function Empty({
   text,
@@ -135,6 +231,9 @@ export function MenuHierarchyFlow({
                 <span className="rounded-full bg-blue-500/30 border border-blue-300/40 px-2.5 py-0.5 text-[10px] font-bold text-blue-200">
                   Level 1 (Root)
                 </span>
+                <span className="rounded-md bg-white/10 px-2 py-0.5 font-mono text-[10px] text-blue-100 truncate max-w-[220px]">
+                  {String(root.targetUrl || buildMenuInheritancePath({ title: root.title, slug: root.slug, parentId: root.parentId, allMenuItems: items }))}
+                </span>
                 {root.children.length > 0 ? (
                   <span className="inline-flex items-center gap-1 rounded-full bg-amber-400/20 text-amber-300 border border-amber-400/30 px-2 py-0.5 text-[10px] font-bold">
                     <GitBranch size={11} /> {root.children.length} sub-items attached
@@ -201,6 +300,9 @@ export function MenuHierarchyFlow({
                         <span className="rounded-full bg-blue-100 text-[#1a5d9c] px-2 py-0.5 text-[10px] font-bold">
                           Level 2 (Sub-item)
                         </span>
+                        <span className="rounded-md bg-white border border-blue-200/80 px-2 py-0.5 font-mono text-[10px] text-slate-600 truncate max-w-[240px]">
+                          {String(sub.targetUrl || buildMenuInheritancePath({ title: sub.title, slug: sub.slug, parentId: sub.parentId, allMenuItems: items }))}
+                        </span>
                         {sub.children.length > 0 && (
                           <span className="inline-flex items-center gap-1 rounded-full bg-purple-100 text-purple-800 border border-purple-200 px-2 py-0.5 text-[10px] font-bold">
                             <GitBranch size={11} /> {sub.children.length} sub-items
@@ -264,6 +366,9 @@ export function MenuHierarchyFlow({
                                 <span className="font-semibold text-xs text-slate-800 truncate">{String(subSub.title || "Untitled")}</span>
                                 <span className="rounded-full bg-emerald-100 text-emerald-800 px-2 py-0.5 text-[9px] font-bold">
                                   Level 3 (Sub-item)
+                                </span>
+                                <span className="rounded-md bg-white border border-emerald-200/80 px-2 py-0.5 font-mono text-[10px] text-slate-600 truncate max-w-[240px]">
+                                  {String(subSub.targetUrl || buildMenuInheritancePath({ title: subSub.title, slug: subSub.slug, parentId: subSub.parentId, allMenuItems: items }))}
                                 </span>
                               </div>
                               <div className="flex items-center gap-1.5 shrink-0">
@@ -353,40 +458,40 @@ export const RESOURCE_FILTERS: Record<string, { label: string; key: string; opti
     { label: "Status", key: "status", options: ["All", "New", "In Progress", "Contacted", "Resolved", "Closed"] },
   ],
   gallery: [
+    { label: "Status", key: "isPublished", options: ["All", "Published", "Draft"] },
     {
-      label: "Directory",
-      key: "directory",
+      label: "Event Type",
+      key: "eventType",
       options: [
         "All",
+        "Abandon",
         "Album",
-        "Album/Events",
-        "Album/Campus",
-        "Album/Sports",
-        "Album/Activities",
-        "Album/Hostel",
-        "Album/Arts",
-        "Album/Infrastructure",
-        "Album/Celebration",
-        "Album/Academic",
-        "Album/Achievements",
-        "Album/Competitions",
-        "Album/Empowerment",
-        "Album/Partners",
-        "Album/Awareness",
-        "Album/General",
-        "PressRelease",
-        "Settings/Logos",
-        "Settings/Home",
-        "Settings/Icons",
-        "Documents/General",
-        "Documents/Admission",
+        "Events",
+        "Campus",
+        "Sports",
+        "Activities",
+        "Hostel",
+        "Arts",
+        "Celebration",
+        "Academic",
+        "Achievements",
+        "Competitions",
+        "Empowerment",
+        "Partners",
+        "Awareness",
+        "General",
         "Student",
         "Staff",
+        "News",
+        "PressRelease",
+        "Settings",
+        "PDFs",
         "Videos",
+        "Audios",
+        "Documents",
         "Others",
       ],
     },
-    { label: "Event Type", key: "eventType", options: ["All", "Events", "Campus", "Sports", "Activities", "Hostel", "Arts", "Infrastructure", "Celebration", "Academic", "Achievements", "Competitions", "Empowerment", "Partners", "Awareness", "General", "Documents", "Settings", "Home", "Logos", "Icons", "Student", "Staff", "Videos", "Others"] },
   ],
   users: [
     { label: "Status", key: "status", options: ["All", "ACTIVE", "INACTIVE", "SUSPENDED"] },
@@ -602,8 +707,8 @@ export function HeaderFooterSettingsCard({
   onSaveComplete: () => void;
   allMenuItems?: RecordItem[];
 }) {
-  const [activeTab, setActiveTab] = useState<"logo" | "certified" | "trust" | "partner">("logo");
-  const [galleryPickerField, setGalleryPickerField] = useState<"logoUrl" | "secondaryLogoUrl" | "badgeUrl" | "trustLogoUrl" | "partnerLogoUrl" | null>(null);
+  const [activeTab, setActiveTab] = useState<"logo" | "certified" | "trust">("logo");
+  const [galleryPickerField, setGalleryPickerField] = useState<"logoUrl" | "badgeUrl" | "trustLogoUrl" | null>(null);
   const [saving, setSaving] = useState(false);
   const [message, setMessage] = useState("");
   const [error, setError] = useState("");
@@ -626,10 +731,10 @@ export function HeaderFooterSettingsCard({
           const list: { title: string; url: string }[] = [];
           parsed.items.forEach((p: any) => {
             const rawUrl = String(p.targetUrl || (p.slug ? `/pages/${p.slug}` : "")).trim();
-            if (rawUrl) {
-              const url = rawUrl.startsWith("/") || rawUrl.startsWith("http") ? rawUrl : `/${rawUrl}`;
+            const url = normalizePageUrl(rawUrl);
+            if (url) {
               list.push({
-                title: String(p.title || p.heading || rawUrl).trim(),
+                title: String(p.title || p.heading || url).trim(),
                 url,
               });
             }
@@ -648,40 +753,29 @@ export function HeaderFooterSettingsCard({
 
   const brandingPageOptions: PageOption[] = useMemo(() => {
     const list: PageOption[] = [
-      // Primary Academic & School Pages
-      { title: "Academics & Courses Offered", url: "/academics/courses-offered", group: "Important Pages" },
-      { title: "Mandatory Public Disclosure", url: "/mandatory-disclosure", group: "Important Pages" },
-      { title: "School Establishment & Trust", url: "/about-us/school-establishment", group: "Important Pages" },
-      { title: "CBSE Affiliation Details", url: "/about-us/affiliation", group: "Important Pages" },
-      { title: "Student Admissions", url: "/admission", group: "Important Pages" },
-      { title: "Career Opportunities", url: "/careers", group: "Important Pages" },
-      { title: "Pictures & Photo Albums", url: "/gallery/album", group: "Important Pages" },
-      { title: "Photo & Picture Gallery", url: "/gallery", group: "Important Pages" },
-      { title: "Video Gallery", url: "/gallery/videos", group: "Important Pages" },
-      { title: "Contact Us", url: "/contact-us", group: "Important Pages" },
-      { title: "CBSE Official Portal (cbse.gov.in)", url: "https://www.cbse.gov.in", group: "Important Pages" },
-
-      // In-page sections
-      { title: "Home Page (Top)", url: "/", group: "Website Sections" },
-      { title: "About Us (Section)", url: "/#about", group: "Website Sections" },
-      { title: "Academics (Section)", url: "/#academics", group: "Website Sections" },
-      { title: "Admissions (Section)", url: "/#admissions", group: "Website Sections" },
-      { title: "Infrastructure (Section)", url: "/#infrastructure", group: "Website Sections" },
-      { title: "Student Life (Section)", url: "/#student-life", group: "Website Sections" },
-      { title: "Gallery (Section)", url: "/#gallery", group: "Website Sections" },
-      { title: "Contact Us (Section)", url: "/#contact", group: "Website Sections" },
+      ...FIXED_SITE_PAGES.map((p) => ({
+        title: p.title,
+        url: p.url,
+        group: "Fixed Website Pages",
+      })),
+      { title: "CBSE Official Portal (cbse.gov.in)", url: "https://www.cbse.gov.in", group: "Fixed Website Pages" },
+      ...HOME_SECTION_PAGES.map((p) => ({
+        title: p.title,
+        url: p.url,
+        group: "Homepage Sections",
+      })),
     ];
 
     const seenUrls = new Set<string>(list.map((i) => i.url));
 
-    // Dynamic Published Pages
+    // Dynamic Published Pages (automatically from Page Management)
     publishedPages.forEach((p) => {
       if (!seenUrls.has(p.url)) {
         seenUrls.add(p.url);
         list.push({
           title: p.title,
           url: p.url,
-          group: "Published CMS Pages",
+          group: "Pages (Page Management)",
         });
       }
     });
@@ -693,8 +787,8 @@ export function HeaderFooterSettingsCard({
         if (!isPublished) return;
         const rawUrl = String(item.targetUrl || item.linkUrl || item.redirectUrl || item.href || (item.slug ? `/${item.slug}` : "")).trim();
         if (!rawUrl) return;
-        const url = rawUrl.startsWith("/") || rawUrl.startsWith("http") ? rawUrl : `/${rawUrl}`;
-        if (!seenUrls.has(url)) {
+        const url = normalizePageUrl(rawUrl);
+        if (url && !seenUrls.has(url)) {
           seenUrls.add(url);
           list.push({
             title: String(item.title || item.heading || url).trim(),
@@ -709,7 +803,7 @@ export function HeaderFooterSettingsCard({
   }, [publishedPages, allMenuItems]);
 
   const handleDirectSettingFileUpload = async (
-    targetField: "logoUrl" | "secondaryLogoUrl" | "badgeUrl" | "trustLogoUrl" | "partnerLogoUrl",
+    targetField: "logoUrl" | "badgeUrl" | "trustLogoUrl",
     file: File
   ) => {
     setUploadingSetting(targetField);
@@ -733,8 +827,8 @@ export function HeaderFooterSettingsCard({
     try {
       const formData = new FormData();
       formData.append("file", file);
-      formData.append("album", "Settings");
-      formData.append("folder", "Settings/Logos");
+      formData.append("eventType", "Others");
+      formData.append("folder", "Settings");
 
       setUploadStatus((prev) => ({
         ...prev,
@@ -775,10 +869,8 @@ export function HeaderFooterSettingsCard({
       const cleanUrl = toCleanRelativeAssetPath(rawUrl);
 
       if (targetField === "logoUrl") setSiteLogo((p) => ({ ...p, logoUrl: cleanUrl }));
-      else if (targetField === "secondaryLogoUrl") setSiteLogo((p) => ({ ...p, secondaryLogoUrl: cleanUrl }));
       else if (targetField === "badgeUrl") setCertifiedBoard((p) => ({ ...p, badgeUrl: cleanUrl }));
       else if (targetField === "trustLogoUrl") setTrustBoard((p) => ({ ...p, logoUrl: cleanUrl }));
-      else if (targetField === "partnerLogoUrl") setAcademicPartner((p) => ({ ...p, logoUrl: cleanUrl }));
 
       setUploadStatus((prev) => ({
         ...prev,
@@ -828,29 +920,16 @@ export function HeaderFooterSettingsCard({
     enabled: true,
   };
 
-  const DEFAULT_ACADEMIC_PARTNER = {
-    title: "Aakash Institute Partner",
-    subtitle: "Our Academic Partner",
-    logoUrl: "/assets/Settings/Logos/AakashFoundationLogo.png",
-    description: "Integrated coaching and foundation programs for NEET, IIT-JEE and competitive examinations.",
-    linkUrl: "/academics/courses-offered",
-    buttonText: "Explore Courses",
-    enabled: true,
-  };
-
   const siteDsItem = useMemo(() => items.find((i) => i.key === "site_datasource") || items[0], [items]);
 
   const [siteLogo, setSiteLogo] = useState({
     logoUrl: "/Settings/Logos/IPSLogo.png",
-    secondaryLogoUrl: "/Settings/Logos/AakashFoundationLogo.png",
-    showSecondaryLogo: true,
     logoText: "",
     logoSubText: "",
   });
 
   const [certifiedBoard, setCertifiedBoard] = useState(DEFAULT_CERTIFIED_BOARD);
   const [trustBoard, setTrustBoard] = useState(DEFAULT_TRUST_BOARD);
-  const [academicPartner, setAcademicPartner] = useState(DEFAULT_ACADEMIC_PARTNER);
 
   const [fetchedDsValue, setFetchedDsValue] = useState<Record<string, any> | null>(null);
 
@@ -878,26 +957,19 @@ export function HeaderFooterSettingsCard({
       const dsVal = (rawDsVal && typeof rawDsVal === "object") ? rawDsVal : {};
       if (isMounted) setFetchedDsValue(dsVal);
 
-      const homeIdentity = (Array.isArray(dsVal.home) ? dsVal.home[0]?.identity : dsVal.identity) || {};
-
       const logoVal = dsVal.site_logo;
       if (logoVal && typeof logoVal === "object") {
         setSiteLogo((prev) => ({ ...prev, ...(logoVal as object) }));
       }
 
-      const certVal: any = homeIdentity.certified_board || dsVal.certified_board;
+      const certVal: any = dsVal.certified_board;
       if (certVal && typeof certVal === "object") {
         setCertifiedBoard((prev) => ({ ...prev, ...(certVal as object), enabled: certVal.enabled !== false }));
       }
 
-      const trustVal: any = homeIdentity.trust_board || dsVal.trust_board;
+      const trustVal: any = dsVal.trust_board;
       if (trustVal && typeof trustVal === "object") {
         setTrustBoard((prev) => ({ ...prev, ...(trustVal as object), enabled: trustVal.enabled !== false }));
-      }
-
-      const partnerVal: any = homeIdentity.academic_partner || dsVal.academic_partner;
-      if (partnerVal && typeof partnerVal === "object") {
-        setAcademicPartner((prev) => ({ ...prev, ...(partnerVal as object), enabled: partnerVal.enabled !== false }));
       }
     };
 
@@ -931,6 +1003,16 @@ export function HeaderFooterSettingsCard({
       currentFooter.logoText = siteLogo.logoText || "";
       currentHeader.logoSubText = siteLogo.logoSubText || "";
       currentFooter.logoSubText = siteLogo.logoSubText || "";
+      delete (currentHeader as any).secondaryLogoUrl;
+      delete (currentHeader as any).showSecondaryLogo;
+      delete (currentFooter as any).secondaryLogoUrl;
+      delete (currentFooter as any).showSecondaryLogo;
+
+      const siteLogoToSave = {
+        logoUrl: siteLogo.logoUrl,
+        logoText: siteLogo.logoText || "",
+        logoSubText: siteLogo.logoSubText || "",
+      };
 
       const certToSave = {
         ...certifiedBoard,
@@ -944,21 +1026,15 @@ export function HeaderFooterSettingsCard({
       };
       delete (trustToSave as any).status;
 
-      const partnerToSave = {
-        ...academicPartner,
-        enabled: Boolean(academicPartner.enabled),
-      };
-      delete (partnerToSave as any).status;
-
       const identityObj = {
         ...(firstHome.identity || {}),
         header: currentHeader,
         footer: currentFooter,
-        certified_board: certToSave,
-        trust_board: trustToSave,
-        academic_partner: partnerToSave,
       };
       delete (identityObj as any).site_logo;
+      delete (identityObj as any).certified_board;
+      delete (identityObj as any).trust_board;
+      delete (identityObj as any).academic_partner;
       delete (firstHome as any).site_logo;
       firstHome.identity = identityObj;
       homeList[0] = firstHome;
@@ -967,22 +1043,21 @@ export function HeaderFooterSettingsCard({
         ...currentDsVal,
         header: currentHeader,
         footer: currentFooter,
-        site_logo: siteLogo,
+        site_logo: siteLogoToSave,
         certified_board: certToSave,
         trust_board: trustToSave,
-        academic_partner: partnerToSave,
         home: homeList,
       };
+      delete (finalVal as any).academic_partner;
 
       // Save identity settings partially without touching home or other sections
       await http.patch(
         `${API_URL}/school-settings/partial`,
         {
           updates: {
-            site_logo: siteLogo,
+            site_logo: siteLogoToSave,
             certified_board: certToSave,
             trust_board: trustToSave,
-            academic_partner: partnerToSave,
             header: currentHeader,
             footer: currentFooter,
           },
@@ -1016,7 +1091,7 @@ export function HeaderFooterSettingsCard({
             <h3 className="font-display text-xl font-bold text-[#102a4c]">Header & Footer Branding Settings</h3>
           </div>
           <p className="mt-1 text-xs text-slate-500">
-            Configure, Activate, Inactivate, or Clear Board Affiliation info, Trust Board details, and Academic Partner.
+            Configure, Activate, Inactivate, or Clear Board Affiliation info and Trust Board details.
           </p>
         </div>
         <button
@@ -1101,31 +1176,6 @@ export function HeaderFooterSettingsCard({
             {trustBoard.enabled ? "Active" : "Inactive"}
           </span>
         </button>
-        {/* Academic Partner Tab - Commented out as requested (Preserved for easy restoration)
-        <button
-          type="button"
-          onClick={() => setActiveTab("partner")}
-          className={`flex items-center gap-2 rounded-xl px-4 py-2 text-xs font-bold transition cursor-pointer ${
-            activeTab === "partner" ? "bg-[#102a4c] text-white shadow-xs" : "bg-slate-100 text-slate-600 hover:bg-slate-200"
-          }`}
-        >
-          <i className="bi bi-briefcase text-[14px]"></i>
-          <span>Academic Partner</span>
-          <span
-            className={`rounded-full px-2 py-0.5 text-[10px] font-bold ${
-              academicPartner.enabled
-                ? activeTab === "partner"
-                  ? "bg-emerald-500/25 text-emerald-300 border border-emerald-400/40"
-                  : "bg-emerald-100 text-emerald-800 border border-emerald-200"
-                : activeTab === "partner"
-                ? "bg-rose-500/25 text-rose-300 border border-rose-400/40"
-                : "bg-rose-100 text-rose-800 border border-rose-200"
-            }`}
-          >
-            {academicPartner.enabled ? "Active" : "Inactive"}
-          </span>
-        </button>
-        */}
       </div>
 
       {(uploadStatus.isUploading || uploadStatus.step === "done" || uploadStatus.step === "error") && (
@@ -1157,6 +1207,7 @@ export function HeaderFooterSettingsCard({
                     accept="image/*"
                     onChange={(e) => {
                       const file = e.target.files?.[0];
+                      e.target.value = "";
                       if (file) void handleDirectSettingFileUpload("logoUrl", file);
                     }}
                     className="hidden"
@@ -1185,65 +1236,6 @@ export function HeaderFooterSettingsCard({
                 Official school branding emblem or horizontal banner logo displayed across the navigation bar and footer.
               </p>
             </div>
-
-            {/* Secondary / Foundation Logo Image - Commented out as requested (Preserved for easy restoration)
-            <div>
-              <label className="block text-xs font-bold text-slate-700">Secondary / Foundation Logo Image</label>
-              <div className="mt-1 flex items-center gap-2">
-                <input
-                  type="text"
-                  readOnly
-                  placeholder="/Settings/Logos/AakashFoundationLogo.png"
-                  value={siteLogo.secondaryLogoUrl}
-                  onChange={(e) => setSiteLogo((p) => ({ ...p, secondaryLogoUrl: e.target.value }))}
-                  className="w-full rounded-xl border border-slate-200 bg-slate-100/80 px-3 py-2 text-xs font-medium outline-none text-slate-500 cursor-not-allowed select-all"
-                />
-                <label className="inline-flex cursor-pointer items-center gap-1 shrink-0 rounded-xl bg-[#1a5d9c] px-3 py-2 text-xs font-bold text-white hover:bg-[#102a4c] transition shadow-xs">
-                  {uploadingSetting === "secondaryLogoUrl" ? <LoaderCircle size={14} className="animate-spin" /> : <UploadCloud size={14} />}
-                  <span>{uploadingSetting === "secondaryLogoUrl" ? "Uploading…" : "Upload"}</span>
-                  <input
-                    type="file"
-                    accept="image/*"
-                    onChange={(e) => {
-                      const file = e.target.files?.[0];
-                      if (file) void handleDirectSettingFileUpload("secondaryLogoUrl", file);
-                    }}
-                    className="hidden"
-                  />
-                </label>
-                <button
-                  type="button"
-                  onClick={() => setGalleryPickerField("secondaryLogoUrl")}
-                  className="inline-flex items-center gap-1.5 shrink-0 rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-bold text-slate-700 hover:bg-slate-50 transition cursor-pointer shadow-2xs"
-                >
-                  <Image size={14} className="text-amber-500" />
-                  <span>Gallery</span>
-                </button>
-                {Boolean(siteLogo.secondaryLogoUrl) && (
-                  <button
-                    type="button"
-                    title="Remove secondary logo"
-                    onClick={() => setSiteLogo((p) => ({ ...p, secondaryLogoUrl: "" }))}
-                    className="inline-flex items-center p-2 rounded-xl border border-slate-200 text-slate-400 hover:text-red-600 hover:bg-red-50 transition cursor-pointer"
-                  >
-                    <Trash2 size={14} />
-                  </button>
-                )}
-              </div>
-            </div>
-
-            <div className="flex items-center gap-3 pt-1">
-              <label className="inline-flex items-center gap-2 cursor-pointer text-xs font-bold text-slate-700 select-none">
-                <input
-                  type="checkbox"
-                  checked={siteLogo.showSecondaryLogo !== false}
-                  onChange={(e) => setSiteLogo((p) => ({ ...p, showSecondaryLogo: e.target.checked }))}
-                  className="h-4 w-4 rounded-md border-slate-300 text-[#1a5d9c] focus:ring-[#1a5d9c]"
-                />
-                Show Secondary / Foundation Logo in Header
-              </label>
-            </div>
-            */}
           </div>
 
           <div className="flex flex-col justify-center space-y-3 rounded-2xl border border-slate-200/90 bg-slate-50/80 p-5 sm:p-6 shadow-2xs">
@@ -1268,25 +1260,6 @@ export function HeaderFooterSettingsCard({
                     {siteLogo.logoText || "Indian Public School"}
                   </div>
                 )}
-
-                {/* Secondary Logo Preview - Commented out as requested
-                {siteLogo.showSecondaryLogo !== false && siteLogo.secondaryLogoUrl && (
-                  <div className="flex items-center gap-3 shrink-0">
-                    <div className="h-7 w-[1.5px] bg-slate-200 rounded-full" />
-                    <img
-                      src={imageUrl(siteLogo.secondaryLogoUrl)}
-                      alt="Secondary Logo Preview"
-                      className="h-8 max-h-10 w-auto object-contain"
-                      onError={(e) => {
-                        const target = e.currentTarget as HTMLImageElement;
-                        if (!target.src.includes("AakashFoundationLogo.png")) {
-                          target.src = imageUrl(DEFAULT_SECONDARY_LOGO);
-                        }
-                      }}
-                    />
-                  </div>
-                )}
-                */}
               </div>
             </div>
             <p className="text-[11px] text-slate-500 italic text-center sm:text-left">
@@ -1419,6 +1392,7 @@ export function HeaderFooterSettingsCard({
                       accept="image/*"
                       onChange={(e) => {
                         const file = e.target.files?.[0];
+                        e.target.value = "";
                         if (file) void handleDirectSettingFileUpload("badgeUrl", file);
                       }}
                       className="hidden"
@@ -1673,6 +1647,7 @@ export function HeaderFooterSettingsCard({
                       accept="image/*"
                       onChange={(e) => {
                         const file = e.target.files?.[0];
+                        e.target.value = "";
                         if (file) void handleDirectSettingFileUpload("trustLogoUrl", file);
                       }}
                       className="hidden"
@@ -1813,266 +1788,6 @@ export function HeaderFooterSettingsCard({
         </div>
       )}
 
-      {/* Tab 4: Academic Partner - Commented out as requested (Preserved for easy restoration) */}
-      {false && activeTab === "partner" && (
-        <div className="mt-5 space-y-4">
-          {/* Card Control Bar: Active/Inactive Switch & Delete/Restore Actions */}
-          <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-slate-200 bg-slate-50/80 px-4 py-3">
-            <div className="flex items-center gap-3">
-              <button
-                type="button"
-                onClick={() => setAcademicPartner((p) => ({ ...p, enabled: !p.enabled }))}
-                className={`relative inline-flex h-6 w-11 shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors duration-200 ease-in-out focus:outline-none ${
-                  academicPartner.enabled ? "bg-emerald-600" : "bg-slate-300"
-                }`}
-                title="Toggle Active / Inactive status"
-              >
-                <span
-                  className={`pointer-events-none inline-block h-5 w-5 transform rounded-full bg-white shadow-md ring-0 transition duration-200 ease-in-out ${
-                    academicPartner.enabled ? "translate-x-5" : "translate-x-0"
-                  }`}
-                />
-              </button>
-              <div className="flex items-center gap-2">
-                <span className={`inline-block h-2 w-2 rounded-full ${academicPartner.enabled ? "bg-emerald-500 animate-pulse" : "bg-rose-500"}`} />
-                <span className="text-xs font-bold text-slate-800">
-                  {academicPartner.enabled ? "Card Status: Active (Visible in Footer)" : "Card Status: Inactive / Disabled (Hidden from Footer)"}
-                </span>
-              </div>
-            </div>
-
-            <div className="flex items-center gap-2">
-              <button
-                type="button"
-                onClick={() => setAcademicPartner({ ...DEFAULT_ACADEMIC_PARTNER })}
-                className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-100 transition shadow-2xs cursor-pointer"
-                title="Restore original Academic Partner defaults"
-              >
-                <RotateCcw size={13} />
-                <span>Restore Default</span>
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  if (confirm("Clear and disable Academic Partner card from footer?")) {
-                    setAcademicPartner({
-                      title: "",
-                      subtitle: "",
-                      logoUrl: "",
-                      description: "",
-                      linkUrl: "",
-                      buttonText: "",
-                      enabled: false,
-                    });
-                  }
-                }}
-                className="inline-flex items-center gap-1.5 rounded-xl border border-rose-200 bg-rose-50 px-3 py-1.5 text-xs font-bold text-rose-700 hover:bg-rose-100 transition shadow-2xs cursor-pointer"
-                title="Clear content and disable card"
-              >
-                <Trash2 size={13} />
-                <span>Clear / Delete Card</span>
-              </button>
-            </div>
-          </div>
-
-          {!academicPartner.enabled && (
-            <div className="flex items-center gap-2.5 rounded-xl bg-amber-50 border border-amber-200 p-3 text-xs text-amber-900 font-medium">
-              <EyeOff size={16} className="text-amber-700 shrink-0" />
-              <span>
-                <strong>Card is Inactive / Disabled:</strong> This badge will <strong>not</strong> be displayed on the public website footer. Toggle the switch above to make it Active.
-              </span>
-            </div>
-          )}
-
-          <div className="grid gap-6 lg:grid-cols-2">
-            <div className="space-y-3.5">
-              <div>
-                <label className="block text-xs font-bold text-slate-700">Partner Title</label>
-                <input
-                  type="text"
-                  placeholder="e.g. Aakash Institute Partner"
-                  value={academicPartner.title}
-                  onChange={(e) => setAcademicPartner((p) => ({ ...p, title: e.target.value }))}
-                  className="mt-1 w-full rounded-xl border border-slate-200 px-3 py-2 text-xs outline-none focus:border-[#1a5d9c]"
-                />
-              </div>
-              <div>
-                <label className="block text-xs font-bold text-slate-700">Subtitle / Tagline</label>
-                <input
-                  type="text"
-                  placeholder="e.g. Our Academic Partner"
-                  value={academicPartner.subtitle}
-                  onChange={(e) => setAcademicPartner((p) => ({ ...p, subtitle: e.target.value }))}
-                  className="mt-1 w-full rounded-xl border border-slate-200 px-3 py-2 text-xs outline-none focus:border-[#1a5d9c]"
-                />
-              </div>
-              <div>
-                <label className="block text-xs font-bold text-slate-700">Partner Logo Image</label>
-                <div className="mt-1 flex items-center gap-2">
-                  <input
-                    type="text"
-                    readOnly
-                    placeholder="Upload or choose from gallery"
-                    value={academicPartner.logoUrl}
-                    onChange={(e) => setAcademicPartner((p) => ({ ...p, logoUrl: e.target.value }))}
-                    className="w-full rounded-xl border border-slate-200 bg-slate-100/80 px-3 py-2 text-xs font-medium outline-none text-slate-500 cursor-not-allowed select-all"
-                  />
-                  <label className="inline-flex cursor-pointer items-center gap-1 shrink-0 rounded-xl bg-[#1a5d9c] px-3 py-2 text-xs font-bold text-white hover:bg-[#102a4c] transition shadow-xs">
-                    {uploadingSetting === "partnerLogoUrl" ? <LoaderCircle size={14} className="animate-spin" /> : <UploadCloud size={14} />}
-                    <span>{uploadingSetting === "partnerLogoUrl" ? "Uploading…" : "Upload"}</span>
-                    <input
-                      type="file"
-                      accept="image/*"
-                      onChange={(e) => {
-                        const file = e.target.files?.[0];
-                        if (file) void handleDirectSettingFileUpload("partnerLogoUrl", file);
-                      }}
-                      className="hidden"
-                    />
-                  </label>
-                  <button
-                    type="button"
-                    onClick={() => setGalleryPickerField("partnerLogoUrl")}
-                    className="inline-flex items-center gap-1.5 shrink-0 rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-bold text-slate-700 hover:bg-slate-50 transition cursor-pointer shadow-2xs"
-                  >
-                    <Image size={14} className="text-amber-500" />
-                    <span>Gallery</span>
-                  </button>
-                  {Boolean(academicPartner.logoUrl) && (
-                    <button
-                      type="button"
-                      title="Clear partner logo"
-                      onClick={() => setAcademicPartner((p) => ({ ...p, logoUrl: "" }))}
-                      className="inline-flex items-center p-2 rounded-xl border border-slate-200 text-slate-400 hover:text-red-600 hover:bg-red-50 transition cursor-pointer"
-                    >
-                      <Trash2 size={14} />
-                    </button>
-                  )}
-                </div>
-              </div>
-              <div>
-                <label className="block text-xs font-bold text-slate-700">Description</label>
-                <textarea
-                  rows={2}
-                  placeholder="e.g. Integrated coaching and foundation programs for NEET, IIT-JEE and competitive examinations."
-                  value={academicPartner.description}
-                  onChange={(e) => setAcademicPartner((p) => ({ ...p, description: e.target.value }))}
-                  className="mt-1 w-full rounded-xl border border-slate-200 px-3 py-2 text-xs outline-none focus:border-[#1a5d9c]"
-                />
-              </div>
-              <div>
-                <label className="block text-xs font-bold text-slate-700">Action Button Label (Optional)</label>
-                <input
-                  type="text"
-                  placeholder="e.g. Explore Courses"
-                  value={academicPartner.buttonText || ""}
-                  onChange={(e) => setAcademicPartner((p) => ({ ...p, buttonText: e.target.value }))}
-                  className="mt-1 w-full rounded-xl border border-slate-200 px-3 py-2 text-xs outline-none focus:border-[#1a5d9c]"
-                />
-              </div>
-              <ActionLinkPicker
-                label="Action Link URL"
-                value={academicPartner.linkUrl}
-                onChange={(val) => setAcademicPartner((p) => ({ ...p, linkUrl: val }))}
-                availablePages={brandingPageOptions}
-                placeholder="e.g. /academics/courses-offered"
-              />
-              <div className="pt-2">
-                <button
-                  type="button"
-                  disabled={saving}
-                  onClick={saveSettings}
-                  className="inline-flex items-center gap-1.5 rounded-xl bg-[#1a5d9c] px-4 py-2 text-xs font-bold text-white shadow-xs hover:bg-[#124c81] transition cursor-pointer disabled:opacity-60"
-                >
-                  {saving ? <LoaderCircle size={14} className="animate-spin" /> : <Save size={14} />}
-                  <span>{saving ? "Saving Changes…" : "Save Changes"}</span>
-                </button>
-              </div>
-            </div>
-
-            {/* Live Footer Preview */}
-            <div className="flex flex-col justify-between space-y-4 rounded-2xl border border-slate-200 bg-slate-900 p-5 text-white shadow-inner">
-              <div className="flex items-center justify-between border-b border-white/10 pb-3">
-                <span className="text-[11px] font-bold uppercase tracking-wider text-amber-400 flex items-center gap-1.5">
-                  <Eye size={14} /> Live Footer Card Preview
-                </span>
-                <span
-                  className={`rounded-full px-2.5 py-0.5 text-[10px] font-bold ${
-                    academicPartner.enabled
-                      ? "bg-emerald-500/20 text-emerald-300 border border-emerald-500/30"
-                      : "bg-rose-500/20 text-rose-300 border border-rose-500/30"
-                  }`}
-                >
-                  {academicPartner.enabled ? "Visible in Footer" : "Hidden (Inactive)"}
-                </span>
-              </div>
-
-              <div
-                className={`relative flex items-start gap-4 rounded-2xl border border-white/15 bg-white/5 p-4 backdrop-blur-xs transition ${
-                  !academicPartner.enabled ? "opacity-50 grayscale" : "border-amber-400/30"
-                }`}
-              >
-                {!academicPartner.enabled && (
-                  <div className="absolute inset-0 z-10 flex flex-col items-center justify-center rounded-2xl bg-slate-950/75 p-3 text-center backdrop-blur-2xs">
-                    <EyeOff size={22} className="text-rose-400 mb-1" />
-                    <span className="text-xs font-bold text-rose-200">Card Currently Inactive</span>
-                    <button
-                      type="button"
-                      onClick={() => setAcademicPartner((p) => ({ ...p, enabled: true }))}
-                      className="mt-2 inline-flex items-center gap-1 rounded-lg bg-emerald-600 px-3 py-1 text-[11px] font-bold text-white hover:bg-emerald-700 transition"
-                    >
-                      <Power size={11} /> Activate Card
-                    </button>
-                  </div>
-                )}
-
-                <div className="size-14 rounded-xl bg-white/10 p-1.5 shrink-0 flex items-center justify-center">
-                  {academicPartner.logoUrl ? (
-                    /* eslint-disable-next-line @next/next/no-img-element */
-                    <img src={imageUrl(academicPartner.logoUrl)} alt="" className="size-full object-contain" />
-                  ) : (
-                    <div className="grid size-11 place-items-center rounded-lg bg-amber-400/20 text-amber-300 font-bold text-xs">
-                      <GraduationCap size={22} />
-                    </div>
-                  )}
-                </div>
-
-                <div className="min-w-0 flex-1">
-                  <div className="flex items-center gap-1.5">
-                    <span className="text-[11px] font-bold tracking-wider text-amber-400 uppercase">
-                      {academicPartner.subtitle || "Our Academic Partner"}
-                    </span>
-                    <i className="bi bi-briefcase text-amber-400 text-[14px]"></i>
-                  </div>
-                  <h4 className="mt-0.5 text-sm font-semibold text-white truncate">
-                    {academicPartner.title || "(No Partner Title Set)"}
-                  </h4>
-                  {Boolean(academicPartner.description) && (
-                    <p className="mt-1 text-xs text-white/70 line-clamp-2 leading-relaxed">
-                      {academicPartner.description}
-                    </p>
-                  )}
-                  {Boolean(academicPartner.linkUrl) && (
-                    <div className="mt-2.5 flex flex-wrap items-center gap-2">
-                      <span className="inline-flex items-center gap-1 text-xs font-semibold text-amber-400">
-                        {academicPartner.buttonText || "Explore Courses"} &rarr;
-                      </span>
-                      <span className="rounded-md bg-white/10 px-2 py-0.5 font-mono text-[10px] text-amber-200/90 border border-white/10">
-                        Target: {academicPartner.linkUrl}
-                      </span>
-                    </div>
-                  )}
-                </div>
-              </div>
-
-              <p className="text-[11px] text-white/50 italic">
-                Shows exact layout &amp; design as rendered in the website footer.
-              </p>
-            </div>
-          </div>
-        </div>
-      )}
-
       {galleryPickerField && (
         <CloudinaryGalleryModal
           isOpen={Boolean(galleryPickerField)}
@@ -2081,7 +1796,6 @@ export function HeaderFooterSettingsCard({
             if (galleryPickerField === "logoUrl") setSiteLogo((p) => ({ ...p, logoUrl: url }));
             if (galleryPickerField === "badgeUrl") setCertifiedBoard((p) => ({ ...p, badgeUrl: url }));
             if (galleryPickerField === "trustLogoUrl") setTrustBoard((p) => ({ ...p, logoUrl: url }));
-            if (galleryPickerField === "partnerLogoUrl") setAcademicPartner((p) => ({ ...p, logoUrl: url }));
             setGalleryPickerField(null);
           }}
         />
@@ -2102,6 +1816,7 @@ export function ResourceView({
   onCreate,
   onEdit,
   onDelete,
+  onBulkDelete,
   canCreate: canCreateProp = true,
   canEdit: canEditProp = true,
   canDelete: canDeleteProp = true,
@@ -2119,6 +1834,7 @@ export function ResourceView({
   onCreate: () => void;
   onEdit: (item: RecordItem) => void;
   onDelete: (item: RecordItem) => void;
+  onBulkDelete?: (items: RecordItem[]) => Promise<void> | void;
   canCreate?: boolean;
   canEdit?: boolean;
   canDelete?: boolean;
@@ -2127,18 +1843,47 @@ export function ResourceView({
 }) {
   const isMediaResource = resource.key === "gallery";
   const isMenuResource = resource.key === "menu-items";
-  const [viewMode, setViewMode] = useState<"grid" | "list">(isMediaResource ? "grid" : "list");
+  const isAbandonFilter =
+    isMediaResource &&
+    query.filterKey === "eventType" &&
+    String(query.filterValue || "").toLowerCase() === "abandon";
   const [menuViewMode, setMenuViewMode] = useState<"table" | "flow">("table");
   const [detailItem, setDetailItem] = useState<RecordItem | null>(null);
+  const [selectedIds, setSelectedIds] = useState<string[]>([]);
+  const [updatingStatusId, setUpdatingStatusId] = useState<string | null>(null);
   const [localSearch, setLocalSearch] = useState(query.search || "");
   const [internalSearching, setInternalSearching] = useState(false);
   const isSearching = Boolean(isSearchingProp || internalSearching);
+  const { showToast } = useToast();
 
   useEffect(() => {
     if (detailItem && !items.some((i) => itemId(i) === itemId(detailItem))) {
       setDetailItem(null);
     }
   }, [items, detailItem]);
+
+  const activeSelectedIds = useMemo(() => {
+    if (!isAbandonFilter) return [];
+    const currentIds = new Set(items.map((item) => itemId(item)));
+    return selectedIds.filter((id) => currentIds.has(id));
+  }, [isAbandonFilter, items, selectedIds]);
+
+  const toggleSelectItem = (id: string) => {
+    setSelectedIds((prev) => (prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]));
+  };
+
+  const toggleSelectAllOnPage = () => {
+    if (activeSelectedIds.length === items.length) {
+      setSelectedIds([]);
+    } else {
+      setSelectedIds(items.map((item) => itemId(item)));
+    }
+  };
+
+  const selectedAbandonItems = useMemo(
+    () => items.filter((item) => activeSelectedIds.includes(itemId(item))),
+    [items, activeSelectedIds],
+  );
 
   // Sync localSearch when switching between different resources
   useEffect(() => {
@@ -2207,6 +1952,32 @@ export function ResourceView({
       setInternalSearching(false);
     }
   }, [onQueryChange]);
+
+  const handlePublishedStatusChange = useCallback(
+    async (item: RecordItem, newPublished: boolean) => {
+      const id = itemId(item);
+      if (!id) return;
+      setUpdatingStatusId(id);
+      try {
+        await http.patch(
+          `${API_URL}/${resourcePath[resource.key]}/${id}`,
+          { isPublished: newPublished },
+          { headers: token ? { Authorization: `Bearer ${token}` } : undefined }
+        );
+        showToast(
+          `Status updated to ${newPublished ? "Published" : "Draft"}.`,
+          "success"
+        );
+        onQueryChange({});
+      } catch (err) {
+        console.error("Failed to update isPublished", err);
+        showToast("Failed to update status.", "error");
+      } finally {
+        setUpdatingStatusId(null);
+      }
+    },
+    [resource.key, token, onQueryChange, showToast]
+  );
 
   // Debounced live search: auto-searches after 450ms of user typing without breaking input flow
   useEffect(() => {
@@ -2288,7 +2059,9 @@ export function ResourceView({
                   >
                     {filter.options.map((opt) => (
                       <option key={opt} value={opt}>
-                        {opt}
+                        {isMediaResource && filter.key === "eventType"
+                          ? formatAdminGalleryEventTypeOption(opt)
+                          : opt}
                       </option>
                     ))}
                   </select>
@@ -2298,7 +2071,7 @@ export function ResourceView({
           </div>
 
           {/* Right: Search Box & View Mode Toggle (search removed for school-settings as there is only one record) */}
-          {(resource.key !== "school-settings" || isMediaResource || isMenuResource) && (
+          {(resource.key !== "school-settings" || isMenuResource) && (
             <div className="flex items-center gap-2.5 shrink-0 self-stretch sm:self-auto justify-between sm:justify-end">
               {resource.key !== "school-settings" && (
                 <div className="relative flex-1 sm:w-64 sm:flex-initial">
@@ -2336,25 +2109,6 @@ export function ResourceView({
                 </div>
               )}
 
-            {isMediaResource && (
-              <div className="inline-flex items-center rounded-xl border border-blue-200 bg-blue-50/90 p-1 shrink-0">
-                <button
-                  onClick={() => setViewMode("grid")}
-                  className={`flex items-center gap-1 rounded-lg px-2.5 py-1 text-xs font-bold transition ${viewMode === "grid" ? "bg-white text-[#1a5d9c] shadow-2xs border border-blue-200" : "text-slate-500 hover:text-slate-700"
-                    }`}
-                >
-                  <Grid size={14} /> Grid
-                </button>
-                <button
-                  onClick={() => setViewMode("list")}
-                  className={`flex items-center gap-1 rounded-lg px-2.5 py-1 text-xs font-bold transition ${viewMode === "list" ? "bg-white text-[#1a5d9c] shadow-2xs border border-blue-200" : "text-slate-500 hover:text-slate-700"
-                    }`}
-                >
-                  <List size={14} /> Table
-                </button>
-              </div>
-            )}
-
             {isMenuResource && (
               <div className="inline-flex items-center rounded-xl border border-blue-200 bg-blue-50/90 p-1 shrink-0">
                 <button
@@ -2377,8 +2131,47 @@ export function ResourceView({
           )}
         </div>
 
+        {/* Abandon Cloudinary Cleanup Toolbar */}
+        {isAbandonFilter && (
+          <div className="flex flex-col gap-2 border-b border-amber-200/80 bg-amber-50/80 px-5 py-3 sm:flex-row sm:items-center sm:justify-between">
+            <div className="flex items-center gap-2 text-xs text-amber-900">
+              <span className="inline-flex items-center rounded-full bg-amber-200/80 px-2 py-0.5 text-[10px] font-extrabold uppercase tracking-wider text-amber-950">
+                Abandon
+              </span>
+              <span className="font-medium">
+                Showing Cloudinary files that have no matching record in Gallery. Delete unwanted files to free Cloudinary storage.
+              </span>
+            </div>
+            {canDelete && items.length > 0 && onBulkDelete && (
+              <div className="flex items-center gap-2 shrink-0">
+                <button
+                  type="button"
+                  onClick={toggleSelectAllOnPage}
+                  className="rounded-xl border border-amber-300 bg-white px-3 py-1.5 text-xs font-bold text-amber-900 shadow-2xs transition hover:bg-amber-100/70 cursor-pointer"
+                >
+                  {activeSelectedIds.length === items.length ? "Deselect All" : "Select All on Page"}
+                </button>
+                {selectedAbandonItems.length > 0 && (
+                  <button
+                    type="button"
+                    disabled={Boolean(deletingId)}
+                    onClick={async () => {
+                      await onBulkDelete(selectedAbandonItems);
+                      setSelectedIds([]);
+                    }}
+                    className="inline-flex items-center gap-1.5 rounded-xl bg-red-600 px-3 py-1.5 text-xs font-bold text-white shadow-xs transition hover:bg-red-700 disabled:opacity-50 cursor-pointer"
+                  >
+                    <Trash2 size={13} />
+                    <span>Delete Selected ({selectedAbandonItems.length})</span>
+                  </button>
+                )}
+              </div>
+            )}
+          </div>
+        )}
+
         {/* Content View */}
-        {viewMode === "grid" && isMediaResource ? (
+        {isMediaResource ? (
           <div className="p-6">
             {(loading || isSearching) ? (
               <div className="py-16 text-center flex flex-col items-center justify-center gap-2.5">
@@ -2393,11 +2186,19 @@ export function ResourceView({
               <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
                 {items.map((item) => {
                   const mediaUrl = getMediaUrl(item);
+                  const currentItemId = itemId(item);
+                  const isAbandonedItem = Boolean(item.isAbandoned);
+                  const isChecked = activeSelectedIds.includes(currentItemId);
+                  const isPub = item.isPublished === true || String(item.isPublished) === "true";
                   return (
                     <div
-                      key={itemId(item)}
-                      className={`group relative overflow-hidden rounded-2xl border border-slate-200/80 bg-white shadow-2xs transition hover:border-slate-300 hover:shadow-md ${
-                        deletingId === itemId(item) ? "opacity-50 pointer-events-none ring-2 ring-red-300" : ""
+                      key={currentItemId}
+                      className={`group relative overflow-hidden rounded-2xl border bg-white shadow-2xs transition hover:shadow-md ${
+                        isChecked
+                          ? "border-red-400 ring-2 ring-red-200"
+                          : "border-slate-200/80 hover:border-slate-300"
+                      } ${
+                        deletingId === currentItemId ? "opacity-50 pointer-events-none ring-2 ring-red-300" : ""
                       }`}
                     >
                       <div className="relative aspect-video w-full overflow-hidden bg-slate-100 flex items-center justify-center">
@@ -2406,6 +2207,25 @@ export function ResourceView({
                           alt={String(item.eventName || item.title || item.name || "Asset")}
                           className="h-full w-full object-cover transition duration-300 group-hover:scale-105"
                         />
+                        {isAbandonedItem && (
+                          <span className="absolute top-2 right-2 rounded-full border border-amber-300 bg-amber-100/95 px-2 py-0.5 text-[10px] font-extrabold uppercase tracking-wide text-amber-900 shadow-xs">
+                            Abandon
+                          </span>
+                        )}
+                        {isAbandonFilter && canDelete && onBulkDelete && (
+                          <label
+                            onClick={(e) => e.stopPropagation()}
+                            className="absolute top-2 left-2 z-10 inline-flex h-6 w-6 cursor-pointer items-center justify-center rounded-lg bg-white/95 border border-slate-300 shadow-xs hover:border-red-400"
+                            title="Select for bulk delete"
+                          >
+                            <input
+                              type="checkbox"
+                              checked={isChecked}
+                              onChange={() => toggleSelectItem(currentItemId)}
+                              className="h-3.5 w-3.5 accent-red-600 cursor-pointer"
+                            />
+                          </label>
+                        )}
                         <div className="absolute inset-0 bg-slate-950/40 opacity-0 transition group-hover:opacity-100 flex items-center justify-center gap-2">
                           <button
                             onClick={() => setDetailItem(item)}
@@ -2414,7 +2234,7 @@ export function ResourceView({
                           >
                             <Eye size={16} />
                           </button>
-                          {canEdit && (
+                          {canEdit && !isAbandonedItem && (
                             <button
                               disabled={Boolean(deletingId)}
                               onClick={() => onEdit(item)}
@@ -2429,13 +2249,13 @@ export function ResourceView({
                               disabled={Boolean(deletingId)}
                               onClick={() => onDelete(item)}
                               className={`rounded-xl bg-white/90 p-2 shadow-md transition ${
-                                deletingId === itemId(item)
+                                deletingId === currentItemId
                                   ? "text-red-600 cursor-wait ring-1 ring-red-300"
                                   : "text-red-600 hover:bg-white hover:scale-105 disabled:opacity-40 cursor-pointer"
                               }`}
-                              title={deletingId === itemId(item) ? "Deleting item..." : "Delete item"}
+                              title={deletingId === currentItemId ? "Deleting item..." : isAbandonedItem ? "Delete from Cloudinary" : "Delete item"}
                             >
-                              {deletingId === itemId(item) ? (
+                              {deletingId === currentItemId ? (
                                 <LoaderCircle size={16} className="animate-spin text-red-600" />
                               ) : (
                                 <Trash2 size={16} />
@@ -2445,13 +2265,23 @@ export function ResourceView({
                         </div>
                       </div>
 
-                      <div className="p-3">
+                      <div className="p-3 space-y-2">
                         <p className="truncate text-xs font-bold text-[#102a4c]">
                           {String(item.eventName || item.title || item.name || item.originalname || "Untitled Asset")}
                         </p>
-                        <p className="mt-0.5 truncate text-[11px] text-slate-400">
-                          {String(item.eventType || item.category || "General")}
-                        </p>
+                        <div className="flex items-center justify-between gap-2">
+                          <p className="truncate text-[11px] text-slate-400">
+                            {String(item.eventType || item.category || "General")}
+                          </p>
+                          <PublishedStatusControl
+                            isPublished={isPub}
+                            canEdit={canEdit}
+                            isAbandoned={isAbandonedItem}
+                            updating={updatingStatusId === currentItemId}
+                            compact
+                            onChange={(nextPublished) => handlePublishedStatusChange(item, nextPublished)}
+                          />
+                        </div>
                       </div>
                     </div>
                   );
@@ -2462,7 +2292,9 @@ export function ResourceView({
                 text={
                   query.search
                     ? `No ${resource.label.toLowerCase()} found matching "${query.search}"`
-                    : `No ${resource.label.toLowerCase()} found`
+                    : isAbandonFilter
+                      ? "No abandoned Cloudinary images found. All Cloudinary files have a matching Gallery record."
+                      : `No ${resource.label.toLowerCase()} found`
                 }
                 actionLabel={query.search ? "Clear search" : undefined}
                 onAction={query.search ? handleClearSearch : undefined}
@@ -2502,6 +2334,17 @@ export function ResourceView({
             <table className="w-full text-left border-collapse">
               <thead>
                 <tr className="border-b border-slate-200 bg-slate-50/80 text-xs font-bold uppercase tracking-wider text-slate-500">
+                  {isAbandonFilter && canDelete && onBulkDelete && (
+                    <th className="w-10 px-4 py-3.5 text-center">
+                      <input
+                        type="checkbox"
+                        checked={items.length > 0 && activeSelectedIds.length === items.length}
+                        onChange={toggleSelectAllOnPage}
+                        className="h-3.5 w-3.5 accent-red-600 cursor-pointer"
+                        title="Select all on page"
+                      />
+                    </th>
+                  )}
                   {resource.fields.map((field) => (
                     <th
                       key={field}
@@ -2520,7 +2363,7 @@ export function ResourceView({
               <tbody className="divide-y divide-slate-100">
                 {(loading || isSearching) ? (
                   <tr>
-                    <td colSpan={resource.fields.length + 1} className="py-16 text-center">
+                    <td colSpan={resource.fields.length + (isAbandonFilter && canDelete && onBulkDelete ? 2 : 1)} className="py-16 text-center">
                       <div className="flex flex-col items-center justify-center gap-2.5">
                         <LoaderCircle className="mx-auto animate-spin text-[#1a5d9c]" size={26} />
                         <span className="text-xs font-semibold text-slate-500">
@@ -2535,13 +2378,25 @@ export function ResourceView({
                   items.map((item) => {
                     const isSuperUser = resource.key === "users" && isSuperAdminRole(item.role);
                     const rowPreviewUrl = getPreviewUrl(item);
+                    const currentItemId = itemId(item);
+                    const isAbandonedItem = Boolean(item.isAbandoned);
                     return (
                       <tr
-                        key={itemId(item)}
+                        key={currentItemId}
                         className={`transition ${
-                          deletingId === itemId(item) ? "bg-red-50/40 opacity-50 pointer-events-none" : "hover:bg-slate-50/80"
+                          deletingId === currentItemId ? "bg-red-50/40 opacity-50 pointer-events-none" : "hover:bg-slate-50/80"
                         }`}
                       >
+                        {isAbandonFilter && canDelete && onBulkDelete && (
+                          <td className="w-10 px-4 py-4 text-center">
+                            <input
+                              type="checkbox"
+                              checked={activeSelectedIds.includes(currentItemId)}
+                              onChange={() => toggleSelectItem(currentItemId)}
+                              className="h-3.5 w-3.5 accent-red-600 cursor-pointer"
+                            />
+                          </td>
+                        )}
                         {resource.fields.map((field) => {
                           const allContextItems =
                             resource.key === "menu-items" && allMenuItems && allMenuItems.length > 0
@@ -2685,73 +2540,15 @@ export function ResourceView({
 
                           if (field === "isPublished") {
                             const isPub = item[field] === true || String(item[field]) === "true";
-                            const pubStr = isPub ? "Published" : "Draft";
-
                             return (
                               <td key={field} className="whitespace-nowrap px-5 py-4 text-center">
-                                {canEdit ? (
-                                  <div className="relative inline-flex items-center">
-                                    <select
-                                      value={pubStr}
-                                      onChange={async (e) => {
-                                        const newPublished = e.target.value === "Published";
-                                        try {
-                                          await http.patch(
-                                            `${API_URL}/${resourcePath[resource.key]}/${itemId(item)}`,
-                                            { isPublished: newPublished },
-                                            { headers: token ? { Authorization: `Bearer ${token}` } : undefined }
-                                          );
-                                          onQueryChange({});
-                                        } catch (err) {
-                                          console.error("Failed to update isPublished", err);
-                                        }
-                                      }}
-                                      className={`appearance-none cursor-pointer inline-flex items-center rounded-full pl-6 pr-6 py-1 text-xs font-bold border shadow-2xs transition outline-none ${
-                                        isPub
-                                          ? "border-emerald-200 bg-emerald-50 text-emerald-800 hover:bg-emerald-100/80"
-                                          : "border-rose-200 bg-rose-50 text-rose-800 hover:bg-rose-100/80"
-                                      }`}
-                                      title="Click to change published status"
-                                    >
-                                      <option value="Published" className="text-slate-900 bg-white font-semibold">
-                                        Published
-                                      </option>
-                                      <option value="Draft" className="text-slate-900 bg-white font-semibold">
-                                        Draft
-                                      </option>
-                                    </select>
-                                    <span
-                                      className={`pointer-events-none absolute left-2.5 top-1/2 -translate-y-1/2 h-2 w-2 rounded-full ${
-                                        isPub
-                                          ? "bg-emerald-500 shadow-xs shadow-emerald-400 animate-pulse"
-                                          : "bg-rose-500 shadow-xs shadow-rose-400"
-                                      }`}
-                                    />
-                                    <ChevronDown
-                                      size={12}
-                                      className={`pointer-events-none absolute right-2 top-1/2 -translate-y-1/2 ${
-                                        isPub ? "text-emerald-600" : "text-rose-600"
-                                      }`}
-                                    />
-                                  </div>
-                                ) : (
-                                  <span
-                                    className={`inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-xs font-bold border shadow-2xs tracking-wide ${
-                                      isPub
-                                        ? "border-emerald-200 bg-emerald-50 text-emerald-800"
-                                        : "border-rose-200 bg-rose-50 text-rose-800"
-                                    }`}
-                                  >
-                                    <span
-                                      className={`h-2 w-2 rounded-full shrink-0 ${
-                                        isPub
-                                          ? "bg-emerald-500 shadow-xs shadow-emerald-400 animate-pulse"
-                                          : "bg-rose-500 shadow-xs shadow-rose-400"
-                                      }`}
-                                    />
-                                    <span>{pubStr}</span>
-                                  </span>
-                                )}
+                                <PublishedStatusControl
+                                  isPublished={isPub}
+                                  canEdit={canEdit}
+                                  isAbandoned={Boolean(item.isAbandoned)}
+                                  updating={updatingStatusId === currentItemId}
+                                  onChange={(nextPublished) => handlePublishedStatusChange(item, nextPublished)}
+                                />
                               </td>
                             );
                           }
@@ -2964,7 +2761,7 @@ export function ResourceView({
                               >
                                 <Eye size={16} />
                               </button>
-                              {canEdit && (
+                              {canEdit && !isAbandonedItem && (
                                 <button
                                   disabled={Boolean(deletingId)}
                                   onClick={() => onEdit(item)}
@@ -3011,12 +2808,14 @@ export function ResourceView({
                   })
                 ) : (
                   <tr>
-                    <td colSpan={resource.fields.length + 1}>
+                    <td colSpan={resource.fields.length + (isAbandonFilter && canDelete && onBulkDelete ? 2 : 1)}>
                       <Empty
                         text={
                           query.search
                             ? `No ${resource.label.toLowerCase()} found matching "${query.search}"`
-                            : `No ${resource.label.toLowerCase()} found`
+                            : isAbandonFilter
+                              ? "No abandoned Cloudinary images found. All Cloudinary files have a matching Gallery record."
+                              : `No ${resource.label.toLowerCase()} found`
                         }
                         actionLabel={query.search ? "Clear search" : undefined}
                         onAction={query.search ? handleClearSearch : undefined}
@@ -3086,7 +2885,7 @@ export function ResourceView({
             resource={resource}
             isDeleting={Boolean(deletingId && detailItem && deletingId === itemId(detailItem))}
             onClose={() => setDetailItem(null)}
-            onEdit={canEdit ? () => onEdit(detailItem) : undefined}
+            onEdit={canEdit && !detailItem.isAbandoned ? () => onEdit(detailItem) : undefined}
             onDelete={canDelete && !(resource.key === "users" && isSuperAdminRole(detailItem.role)) ? () => onDelete(detailItem) : undefined}
           />
         )

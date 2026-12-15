@@ -36,15 +36,32 @@ import {
   isDocumentFile,
   isWordFile,
   isExcelFile,
+  isImageFile,
+  isVideoFile,
   isGoogleDocUrl,
   isGoogleSheetUrl,
 } from "@/lib/file-preview";
+import { isStrictlyPublished } from "@/lib/gallery-utils";
+
+export type GalleryFileTypeFilter =
+  | "all"
+  | "image"
+  | "pdf"
+  | "word"
+  | "excel"
+  | "video"
+  | "audio"
+  | "document";
 
 export interface CloudinaryGalleryModalProps {
   isOpen: boolean;
   onClose: () => void;
-  onSelectImage: (url: string) => void;
+  onSelectImage?: (url: string) => void;
+  onSelectImages?: (urls: string[]) => void;
+  multiSelect?: boolean;
+  existingUrls?: string[];
   title?: string;
+  fileTypeFilter?: GalleryFileTypeFilter;
 }
 
 export interface MediaItem {
@@ -152,9 +169,167 @@ export function createMediaItem(raw: {
   };
 }
 
+export function matchesFileTypeFilter(item: MediaItem, filter: GalleryFileTypeFilter): boolean {
+  if (!filter || filter === "all") return true;
+  if (filter === "image") {
+    const nonImageCats = new Set(["pdfs", "pdf", "videos", "video", "audios", "audio", "documents", "document"]);
+    const catLower = item.normalizedCategory.toLowerCase();
+    const dirLower = item.normalizedDirectory.toLowerCase();
+    const lowerUrl = item.url.toLowerCase();
+    if (nonImageCats.has(catLower) || nonImageCats.has(dirLower)) return false;
+    if (lowerUrl.includes("/video/upload/") || lowerUrl.includes("/raw/upload/")) return false;
+    return (
+      item.fileType === "image" &&
+      !item.isPdf &&
+      !item.isWord &&
+      !item.isExcel &&
+      !item.isGoogleDoc &&
+      !item.isGoogleSheet
+    );
+  }
+  if (filter === "pdf") return item.isPdf;
+  if (filter === "word") return item.isWord || item.isGoogleDoc;
+  if (filter === "excel") return item.isExcel || item.isGoogleSheet;
+  if (filter === "video") return item.fileType === "video";
+  if (filter === "audio") return item.fileType === "audio";
+  if (filter === "document") return item.fileType === "document";
+  return true;
+}
+
+function getUploadAcceptForFilter(filter: GalleryFileTypeFilter): string {
+  switch (filter) {
+    case "pdf":
+      return ".pdf,application/pdf";
+    case "image":
+      return "image/*";
+    case "word":
+      return ".doc,.docx,.rtf,.odt,application/msword,application/vnd.openxmlformats-officedocument.wordprocessingml.document,application/rtf,text/rtf,application/vnd.oasis.opendocument.text";
+    case "excel":
+      return ".xls,.xlsx,.csv,.ods,application/vnd.ms-excel,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,text/csv,application/vnd.oasis.opendocument.spreadsheet";
+    case "video":
+      return "video/*";
+    case "audio":
+      return "audio/*";
+    case "document":
+      return ".pdf,.doc,.docx,.xls,.xlsx,.ppt,.pptx,.txt,.csv,.rtf,.odt,.ods,application/pdf";
+    default:
+      return "image/*,video/*,audio/*,application/pdf,.doc,.docx,.xls,.xlsx,.ppt,.pptx,.txt,.csv,.rtf,.odt,.ods,.zip";
+  }
+}
+
+function matchesUploadedFileFilter(file: File, filter: GalleryFileTypeFilter): boolean {
+  if (!filter || filter === "all") return true;
+  const mime = (file.type || "").toLowerCase();
+  const name = (file.name || "").toLowerCase();
+
+  switch (filter) {
+    case "pdf":
+      return mime === "application/pdf" || mime.includes("/pdf") || isPdfFile(name, name);
+    case "image":
+      return mime.startsWith("image/") || isImageFile(name, name);
+    case "word":
+      return (
+        mime === "application/msword" ||
+        mime === "application/vnd.openxmlformats-officedocument.wordprocessingml.document" ||
+        mime === "application/rtf" ||
+        mime === "text/rtf" ||
+        mime === "application/vnd.oasis.opendocument.text" ||
+        isWordFile(name, name)
+      );
+    case "excel":
+      return (
+        mime === "application/vnd.ms-excel" ||
+        mime === "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" ||
+        mime === "text/csv" ||
+        mime === "application/csv" ||
+        mime === "application/vnd.oasis.opendocument.spreadsheet" ||
+        isExcelFile(name, name)
+      );
+    case "video":
+      return mime.startsWith("video/") || isVideoFile(name, name);
+    case "audio":
+      return mime.startsWith("audio/") || getFileType(name, name) === "audio";
+    case "document":
+      return isDocumentFile(name, name) || mime === "application/pdf";
+    default:
+      return true;
+  }
+}
+
+function getFilterMeta(filter: GalleryFileTypeFilter) {
+  switch (filter) {
+    case "pdf":
+      return {
+        defaultTitle: "PDF Media Gallery",
+        subtitle: "Pick a PDF file (.pdf) from Cloudinary media gallery or upload a new PDF.",
+        allLabel: "All PDFs",
+        emptyTitle: "No PDF files found",
+        invalidUploadError: "Only PDF files (.pdf) are allowed in PDF Document Studio.",
+      };
+    case "image":
+      return {
+        defaultTitle: "Image Media Gallery",
+        subtitle: "Pick an image file from Cloudinary media gallery or upload a new image.",
+        allLabel: "All Images",
+        emptyTitle: "No image files found",
+        invalidUploadError: "Only image files (JPG, PNG, WebP, GIF, SVG, etc.) are allowed here.",
+      };
+    case "word":
+      return {
+        defaultTitle: "Word / WordPad Document Gallery",
+        subtitle: "Pick a Word or WordPad document (.doc, .docx, .rtf, .odt) from gallery or upload a new one.",
+        allLabel: "All Word Docs",
+        emptyTitle: "No Word / WordPad documents found",
+        invalidUploadError: "Only Word / WordPad documents (.doc, .docx, .rtf, .odt) are allowed here.",
+      };
+    case "excel":
+      return {
+        defaultTitle: "Excel & Spreadsheet Gallery",
+        subtitle: "Pick an Excel or CSV spreadsheet (.xls, .xlsx, .csv, .ods) from gallery or upload a new one.",
+        allLabel: "All Excel Sheets",
+        emptyTitle: "No Excel / spreadsheet files found",
+        invalidUploadError: "Only Excel / spreadsheet files (.xls, .xlsx, .csv, .ods) are allowed here.",
+      };
+    case "video":
+      return {
+        defaultTitle: "Video Media Gallery",
+        subtitle: "Pick a video file from Cloudinary media gallery or upload a new video.",
+        allLabel: "All Videos",
+        emptyTitle: "No video files found",
+        invalidUploadError: "Only video files are allowed here.",
+      };
+    case "audio":
+      return {
+        defaultTitle: "Audio Media Gallery",
+        subtitle: "Pick an audio file from Cloudinary media gallery or upload a new audio file.",
+        allLabel: "All Audios",
+        emptyTitle: "No audio files found",
+        invalidUploadError: "Only audio files are allowed here.",
+      };
+    case "document":
+      return {
+        defaultTitle: "Document Media Gallery",
+        subtitle: "Pick a document file from Cloudinary media gallery or upload a new document.",
+        allLabel: "All Documents",
+        emptyTitle: "No document files found",
+        invalidUploadError: "Only document files are allowed here.",
+      };
+    default:
+      return {
+        defaultTitle: "Cloudinary Media Gallery",
+        subtitle: "Pick any file (Image, Video, PDF, Document, Audio) from Cloudinary media gallery or upload a new one.",
+        allLabel: "All",
+        emptyTitle: "No media files found",
+        invalidUploadError: "Unsupported file type.",
+      };
+  }
+}
+
 interface MediaCardItemProps {
   item: MediaItem;
   isSelected: boolean;
+  selectionOrder?: number;
+  isAlreadyAdded?: boolean;
   onSelect: (url: string) => void;
   onPreview: (url: string) => void;
   onDelete?: (item: MediaItem) => void;
@@ -163,6 +338,8 @@ interface MediaCardItemProps {
 const MediaCardItem = React.memo(function MediaCardItem({
   item,
   isSelected,
+  selectionOrder,
+  isAlreadyAdded = false,
   onSelect,
   onPreview,
   onDelete,
@@ -217,7 +394,13 @@ const MediaCardItem = React.memo(function MediaCardItem({
             <FileText size={32} className="text-blue-400 mb-1" />
             <p className="line-clamp-1 text-[10px] font-bold text-slate-200">{title}</p>
             <span className="mt-1 rounded-md bg-blue-500/20 border border-blue-500/40 px-2 py-0.5 text-[9px] font-extrabold uppercase tracking-wider text-blue-300">
-              {isGoogleDoc ? "GOOGLE DOC" : "WORD (.DOCX)"}
+              {isGoogleDoc
+                ? "GOOGLE DOC"
+                : url.toLowerCase().split(/[?#]/)[0].endsWith(".rtf")
+                  ? "WORDPAD (.RTF)"
+                  : url.toLowerCase().split(/[?#]/)[0].endsWith(".odt")
+                    ? "DOCUMENT (.ODT)"
+                    : "WORD (.DOCX)"}
             </span>
           </div>
         ) : fileType === "document" ? (
@@ -257,18 +440,28 @@ const MediaCardItem = React.memo(function MediaCardItem({
               e.stopPropagation();
               onDelete(item);
             }}
-            className="absolute top-2 right-2 opacity-0 group-hover:opacity-100 transition rounded-lg bg-slate-900/80 p-1.5 text-white hover:bg-red-600 shadow-md"
+            className="absolute bottom-2 right-2 opacity-0 group-hover:opacity-100 transition rounded-lg bg-slate-900/80 p-1.5 text-white hover:bg-red-600 shadow-md"
             title="Delete File Permanently"
           >
             <Trash2 size={13} />
           </button>
         )}
+
+        {/* Already added indicator */}
+        {isAlreadyAdded && !isSelected && (
+          <span className="absolute top-2 right-2 rounded-full bg-emerald-600/95 px-2 py-0.5 text-[10px] font-bold text-white shadow-md pointer-events-none">
+            Added
+          </span>
+        )}
       </div>
 
-      {/* Checkmark overlay for selection */}
+      {/* Checkmark / order overlay for selection */}
       {isSelected && (
-        <div className="absolute top-2 right-2 rounded-full bg-[#1a5d9c] p-1 text-white shadow-md pointer-events-none">
-          <Check size={14} />
+        <div className="absolute top-2 right-2 flex items-center gap-1 rounded-full bg-[#1a5d9c] px-2 py-1 text-white shadow-md pointer-events-none">
+          <Check size={12} />
+          {typeof selectionOrder === "number" && (
+            <span className="text-[10px] font-extrabold leading-none">{selectionOrder}</span>
+          )}
         </div>
       )}
 
@@ -290,13 +483,22 @@ export function CloudinaryGalleryModal({
   isOpen,
   onClose,
   onSelectImage,
-  title = "Cloudinary Media Gallery",
+  onSelectImages,
+  multiSelect = false,
+  existingUrls = [],
+  title,
+  fileTypeFilter = "all",
 }: CloudinaryGalleryModalProps) {
+  const filterMeta = useMemo(() => getFilterMeta(fileTypeFilter), [fileTypeFilter]);
+  const modalTitle = title || filterMeta.defaultTitle;
+  const uploadAccept = useMemo(() => getUploadAcceptForFilter(fileTypeFilter), [fileTypeFilter]);
+
   const [mediaList, setMediaList] = useState<MediaItem[]>([]);
   const [loading, setLoading] = useState<boolean>(false);
   const [searchQuery, setSearchQuery] = useState<string>("");
   const [activeCategory, setActiveCategory] = useState<string>("All");
   const [selectedUrl, setSelectedUrl] = useState<string | null>(null);
+  const [selectedUrls, setSelectedUrls] = useState<string[]>([]);
   const [uploading, setUploading] = useState<boolean>(false);
   const [uploadError, setUploadError] = useState<string>("");
   const [uploadStatus, setUploadStatus] = useState<FileUploadStatus>({
@@ -330,6 +532,27 @@ export function CloudinaryGalleryModal({
   const deferredSearch = useDeferredValue(searchQuery);
   const sentinelRef = useRef<HTMLDivElement | null>(null);
 
+  // Reset active filters and selection whenever modal opens or filter mode changes
+  useEffect(() => {
+    if (!isOpen) return;
+    setActiveCategory("All");
+    setSearchQuery("");
+    setSelectedUrl(null);
+    setSelectedUrls([]);
+    setUploadError("");
+    setVisibleCount(PAGE_SIZE);
+  }, [isOpen, fileTypeFilter]);
+
+  const existingKeySet = useMemo(() => {
+    const keys = new Set<string>();
+    existingUrls.forEach((u) => {
+      if (!u) return;
+      const resolved = getAssetUrl(u) || u;
+      keys.add(getCanonicalAssetKey(resolved) || resolved);
+    });
+    return keys;
+  }, [existingUrls]);
+
   // Fetch live unified gallery media from school backend /gallery
   useEffect(() => {
     if (!isOpen) return;
@@ -340,15 +563,11 @@ export function CloudinaryGalleryModal({
     const fetchGalleryMedia = async () => {
       setLoading(true);
       try {
-        const [galleryRes, cdnRes] = await Promise.all([
-          getOptionalApi<any>("/gallery?limit=1000&includeCdn=true"),
-          getOptionalApi<any>("/uploads/cloudinary-resources"),
-        ]);
+        const galleryRes = await getOptionalApi<any>("/gallery?limit=1000&isPublished=true");
         let dbItems = unwrapCollection<any>(galleryRes);
-        let cdnItems = unwrapCollection<any>(cdnRes);
 
-        // Fallback to offline collections if API fails, times out, or returns empty
-        if (!dbItems || dbItems.length === 0) {
+        // Fallback to offline collections ONLY when backend API failed / is unreachable
+        if (!galleryRes) {
           try {
             const fallbackRes = await fetch("/collections/galleries.json");
             if (fallbackRes.ok) {
@@ -360,10 +579,10 @@ export function CloudinaryGalleryModal({
           } catch {}
         }
 
-        const combinedRaw = [
-          ...(Array.isArray(dbItems) ? dbItems : []),
-          ...(Array.isArray(cdnItems) ? cdnItems : []),
-        ];
+        const requireBooleanTrue = Boolean(galleryRes);
+        const combinedRaw = (Array.isArray(dbItems) ? dbItems : []).filter(
+          (item: Record<string, unknown>) => isStrictlyPublished(item, requireBooleanTrue),
+        );
 
         const fetchedMedia: MediaItem[] = combinedRaw.flatMap(
           (item: any, idx: number): MediaItem[] => {
@@ -379,26 +598,8 @@ export function CloudinaryGalleryModal({
             if (urls.length === 0) return [];
             return urls.map((rawUrl: string, uIdx: number) => {
               const url = getAssetUrl(rawUrl);
-              const dir = item.directory || item.folder || item.eventType || item.album || item.category || "General";
-              const lowerDir = String(dir).toLowerCase();
-              const isSettingsAsset =
-                url.toLowerCase().includes("/settings/") || lowerDir.includes("settings") || item.eventType === "Settings";
-
-              const isOthersAsset =
-                lowerDir.includes("other") ||
-                lowerDir.includes("visual editor") ||
-                String(item.eventType || "").toLowerCase().includes("visual editor") ||
-                String(item.category || "").toLowerCase().includes("visual editor") ||
-                String(item.album || "").toLowerCase().includes("visual editor") ||
-                String(item.eventName || "").toLowerCase().includes("visual editor");
-
-              const category = lowerDir.includes("admission")
-                ? "AdmissionDocuments"
-                : isSettingsAsset || lowerDir.includes("settings")
-                  ? "Settings"
-                  : isOthersAsset
-                    ? "Others"
-                    : item.eventType || item.category || dir || "General";
+              const dir = item.directory || item.folder || item.category || "images";
+              const category = item.eventType || item.category || dir || "images";
 
               return createMediaItem({
                 id: item._id || item.id ? `${item._id || item.id}-${uIdx}` : `media-${idx}-${uIdx}`,
@@ -406,11 +607,10 @@ export function CloudinaryGalleryModal({
                 title:
                   item.eventName ||
                   item.title ||
-                  item.album ||
                   `Gallery Media #${idx + 1}${urls.length > 1 ? ` (${uIdx + 1})` : ""}`,
                 category,
                 directory: dir,
-                source: item.isCdnResource || item.resource_type ? "cloudinary" : "database",
+                source: "database",
               });
             });
           }
@@ -437,148 +637,143 @@ export function CloudinaryGalleryModal({
     fetchGalleryMedia();
   }, [isOpen]);
 
-  // Handle direct file upload to Cloudinary on the spot (Supports images, videos, pdfs, docs, audio)
+  // Handle direct file upload to Cloudinary on the spot (Supports single or multi upload)
   const handleFileUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    if (!file) return;
+    const pickedFiles = Array.from(e.target.files || []);
+    e.target.value = "";
+    if (pickedFiles.length === 0) return;
 
+    const validFiles = pickedFiles.filter((f) => matchesUploadedFileFilter(f, fileTypeFilter));
+    if (validFiles.length === 0) {
+      setUploadError(filterMeta.invalidUploadError);
+      return;
+    }
+    if (validFiles.length < pickedFiles.length) {
+      setUploadError(`${pickedFiles.length - validFiles.length} unsupported file(s) skipped. ${filterMeta.invalidUploadError}`);
+    } else {
+      setUploadError("");
+    }
+
+    const filesToUpload = multiSelect ? validFiles : [validFiles[0]];
     setUploading(true);
-    setUploadError("");
 
-    const previewUrl = file.type.startsWith("image/") ? URL.createObjectURL(file) : undefined;
-    const formattedSize = `${(file.size / (1024 * 1024)).toFixed(2)} MB`;
+    const token =
+      typeof window !== "undefined"
+        ? localStorage.getItem("ips_admin_token") ||
+          localStorage.getItem("admin_token") ||
+          localStorage.getItem("token") ||
+          ""
+        : "";
 
-    setUploadStatus({
-      isUploading: true,
-      fileName: file.name,
-      fileSize: formattedSize,
-      fileType: file.type,
-      previewUrl,
-      progress: 5,
-      step: "preparing",
-      stageMessage: "Preparing upload…",
-    });
+    const headers: Record<string, string> = {
+      "Content-Type": "multipart/form-data",
+    };
+    if (token) {
+      headers["Authorization"] = `Bearer ${token}`;
+    }
 
     try {
-      const formData = new FormData();
-      formData.append("file", file);
-      const isIconsCategory = activeCategory === "Icons" || activeCategory === "Settings/Icons";
-      const isLogosCategory = activeCategory === "Logos" || activeCategory === "Settings/Logos";
-      const isSettingsCategory =
-        activeCategory && (activeCategory.toLowerCase().includes("setting") || activeCategory === "Settings");
-      const isOthersCategory =
-        activeCategory === "Others" || activeCategory.toLowerCase() === "others";
+      for (let idx = 0; idx < filesToUpload.length; idx++) {
+        const file = filesToUpload[idx];
+        const previewUrl = file.type.startsWith("image/") ? URL.createObjectURL(file) : undefined;
+        const formattedSize = `${(file.size / (1024 * 1024)).toFixed(2)} MB`;
+        const prefixLabel = filesToUpload.length > 1 ? `[${idx + 1}/${filesToUpload.length}] ` : "";
 
-      formData.append(
-        "album",
-        isIconsCategory || isLogosCategory || isSettingsCategory
-          ? "Settings"
-          : activeCategory === "AdmissionDocuments"
-            ? "Admission"
-            : isOthersCategory || activeCategory === "All"
-              ? "Others"
-              : activeCategory
-      );
-      if (activeCategory && activeCategory !== "All") {
-        formData.append(
-          "folder",
-          isIconsCategory
-            ? "Settings/Icons"
-            : isLogosCategory
-              ? "Settings/Logos"
-              : isSettingsCategory
-                ? "Settings/Home"
-                : activeCategory === "AdmissionDocuments"
-                  ? "Documents/Admission"
-                  : activeCategory === "Others"
-                    ? "Others"
-                    : activeCategory
-        );
-      }
+        setUploadStatus({
+          isUploading: true,
+          fileName: file.name,
+          fileSize: formattedSize,
+          fileType: file.type,
+          previewUrl,
+          progress: 5,
+          step: "preparing",
+          stageMessage: `${prefixLabel}Preparing upload…`,
+        });
 
-      const token =
-        typeof window !== "undefined"
-          ? localStorage.getItem("ips_admin_token") ||
-            localStorage.getItem("admin_token") ||
-            localStorage.getItem("token") ||
-            ""
-          : "";
-
-      const headers: Record<string, string> = {
-        "Content-Type": "multipart/form-data",
-      };
-      if (token) {
-        headers["Authorization"] = `Bearer ${token}`;
-      }
-
-      setUploadStatus((prev) => ({
-        ...prev,
-        progress: 15,
-        step: "uploading",
-        stageMessage: "Uploading file…",
-      }));
-
-      const res = await http.post(`${API_URL}/uploads`, formData, {
-        headers,
-        onUploadProgress: (progressEvent) => {
-          if (progressEvent.total) {
-            const pct = Math.round((progressEvent.loaded * 100) / progressEvent.total);
-            setUploadStatus((prev) => ({
-              ...prev,
-              progress: Math.min(pct, 95),
-              step: pct >= 95 ? "processing" : "uploading",
-              stageMessage: pct >= 95 ? "Processing file…" : `Uploading file (${pct}%)…`,
-            }));
+        const isImageUpload =
+          file.type.startsWith("image/") ||
+          /\.(jpg|jpeg|png|webp|gif|svg|bmp|ico|avif|tiff?|heic|heif)$/i.test(file.name);
+        const formData = new FormData();
+        formData.append("file", file);
+        if (isImageUpload) {
+          formData.append("eventType", "Others");
+        } else {
+          formData.append("storeInGallery", "true");
+          if (activeCategory && activeCategory !== "All") {
+            formData.append("eventType", activeCategory);
           }
-        },
-      });
+        }
 
-      setUploadStatus((prev) => ({
-        ...prev,
-        progress: 98,
-        step: "processing",
-        stageMessage: "Processing file…",
-      }));
+        setUploadStatus((prev) => ({
+          ...prev,
+          progress: 15,
+          step: "uploading",
+          stageMessage: `${prefixLabel}Uploading file…`,
+        }));
 
-      const data = res.data?.data ?? res.data;
-      const rawReturnUrl = data?.url || data?.fileUrl || (Array.isArray(data?.fileUrl) ? data.fileUrl[0] : "");
-      if (!rawReturnUrl) throw new Error("No URL returned from server upload.");
-      const url = getAssetUrl(rawReturnUrl);
+        const res = await http.post(`${API_URL}/uploads`, formData, {
+          headers,
+          onUploadProgress: (progressEvent) => {
+            if (progressEvent.total) {
+              const pct = Math.round((progressEvent.loaded * 100) / progressEvent.total);
+              setUploadStatus((prev) => ({
+                ...prev,
+                progress: Math.min(pct, 95),
+                step: pct >= 95 ? "processing" : "uploading",
+                stageMessage: pct >= 95 ? `${prefixLabel}Processing file…` : `${prefixLabel}Uploading (${pct}%)…`,
+              }));
+            }
+          },
+        });
 
-      const isOthersChosen = isOthersCategory || activeCategory === "All";
-      const chosenCategory = isOthersChosen ? "Others" : activeCategory;
-      const chosenDir =
-        activeCategory === "AdmissionDocuments"
-          ? "Documents/Admission"
-          : isOthersChosen
-            ? "Others"
-            : activeCategory;
+        setUploadStatus((prev) => ({
+          ...prev,
+          progress: 98,
+          step: "processing",
+          stageMessage: `${prefixLabel}Processing file…`,
+        }));
 
-      const newItem = createMediaItem({
-        id: `upload-${Date.now()}`,
-        url,
-        title: file.name.replace(/\.[^/.]+$/, ""),
-        category: chosenCategory,
-        directory: chosenDir,
-        source: "database",
-      });
+        const data = res.data?.data ?? res.data;
+        const rawReturnUrl = data?.url || data?.fileUrl || (Array.isArray(data?.fileUrl) ? data.fileUrl[0] : "");
+        if (!rawReturnUrl) throw new Error("No URL returned from server upload.");
+        const url = getAssetUrl(rawReturnUrl);
 
-      setMediaList((prev) => {
-        const newKey = getCanonicalAssetKey(url) || url;
-        return [newItem, ...prev.filter((m) => (getCanonicalAssetKey(m.url) || m.url) !== newKey)];
-      });
-      setSelectedUrl(url);
+        const resolvedDir = data?.directory || "images";
+        const chosenCategory =
+          data?.eventType ||
+          (isImageUpload ? "Others" : activeCategory !== "All" ? activeCategory : resolvedDir);
 
-      setUploadStatus((prev) => ({
-        ...prev,
-        progress: 100,
-        step: "done",
-        stageMessage: "Upload complete!",
-      }));
+        const newItem = createMediaItem({
+          id: data?.key || `upload-${Date.now()}-${idx}`,
+          url,
+          title: file.name.replace(/\.[^/.]+$/, ""),
+          category: chosenCategory,
+          directory: resolvedDir,
+          source: "cloudinary",
+        });
+
+        setMediaList((prev) => {
+          const newKey = getCanonicalAssetKey(url) || url;
+          return [newItem, ...prev.filter((m) => (getCanonicalAssetKey(m.url) || m.url) !== newKey)];
+        });
+
+        if (multiSelect) {
+          setSelectedUrls((prev) => (prev.includes(url) ? prev : [...prev, url]));
+          setSelectedUrl(url);
+        } else {
+          setSelectedUrl(url);
+        }
+
+        setUploadStatus((prev) => ({
+          ...prev,
+          progress: 100,
+          step: "done",
+          stageMessage: `${prefixLabel}Upload complete!`,
+        }));
+      }
 
       fetchStorageUsage();
-
-      await new Promise((resolve) => setTimeout(resolve, 800));
+      await new Promise((resolve) => setTimeout(resolve, 700));
     } catch (err: any) {
       console.error("Upload failed:", err);
       const errMsg = err?.response?.data?.message || err.message || "Failed to upload file.";
@@ -596,25 +791,34 @@ export function CloudinaryGalleryModal({
     }
   };
 
+  const scopedMediaList = useMemo(() => {
+    if (fileTypeFilter === "all") return mediaList;
+    return mediaList.filter((m) => matchesFileTypeFilter(m, fileTypeFilter));
+  }, [mediaList, fileTypeFilter]);
+
   const categories = useMemo(() => {
     const categoryMap = new Map<string, string>(); // lowerCaseKey -> cleanCategoryKey
 
     categoryMap.set("all", "All");
-    categoryMap.set("settings", "Settings");
-    categoryMap.set("icons", "Icons");
-    categoryMap.set("logos", "Logos");
-    categoryMap.set("student", "Student");
-    categoryMap.set("staff", "Staff");
-    categoryMap.set("admissiondocuments", "AdmissionDocuments");
-    categoryMap.set("others", "Others");
+    if (fileTypeFilter === "all") {
+      categoryMap.set("images", "Images");
+      categoryMap.set("pdfs", "PDFs");
+      categoryMap.set("videos", "Videos");
+      categoryMap.set("audios", "Audios");
+      categoryMap.set("documents", "Documents");
+      categoryMap.set("others", "Others");
+    }
 
-    mediaList.forEach((m) => {
+    const ignoredTypeBuckets = new Set(["images", "pdfs", "videos", "audios", "audio", "documents"]);
+
+    scopedMediaList.forEach((m) => {
       [m.category, m.directory].forEach((raw) => {
         if (!raw) return;
         const normKey = normalizeCategoryKey(raw);
         if (!normKey) return;
         const lower = normKey.toLowerCase();
         if (lower === "all" || lower === "general") return;
+        if (fileTypeFilter !== "all" && ignoredTypeBuckets.has(lower)) return;
 
         if (!categoryMap.has(lower)) {
           categoryMap.set(lower, normKey);
@@ -623,13 +827,13 @@ export function CloudinaryGalleryModal({
     });
 
     return Array.from(categoryMap.values());
-  }, [mediaList]);
+  }, [scopedMediaList, fileTypeFilter]);
 
   // Fast filtering using pre-computed properties and deferred search
   const filteredMedia = useMemo(() => {
     const query = deferredSearch.trim().toLowerCase();
 
-    return mediaList.filter((m) => {
+    return scopedMediaList.filter((m) => {
       if (query) {
         const matchesSearch =
           m.title.toLowerCase().includes(query) ||
@@ -641,48 +845,13 @@ export function CloudinaryGalleryModal({
 
       if (activeCategory === "All") return true;
 
-      if (activeCategory === "Videos") return m.fileType === "video";
-      if (activeCategory === "Documents") return m.fileType === "document";
-      if (activeCategory === "Audio") return m.fileType === "audio";
-      if (activeCategory === "Images") return m.fileType === "image";
-
       const activeNorm = normalizeCategoryKey(activeCategory).toLowerCase();
-
-      if (activeNorm === "student") {
-        return (
-          m.category.toLowerCase().includes("student") ||
-          (m.directory && m.directory.toLowerCase().includes("student")) ||
-          m.url.toLowerCase().includes("student")
-        );
-      }
-
-      if (activeNorm === "staff") {
-        return (
-          m.category.toLowerCase().includes("staff") ||
-          (m.directory && m.directory.toLowerCase().includes("staff")) ||
-          m.url.toLowerCase().includes("staff")
-        );
-      }
-
-      if (activeNorm === "admissiondocuments") {
-        return (
-          m.category.toLowerCase().includes("admissiondocuments") ||
-          (m.directory && m.directory.toLowerCase().includes("admissiondocuments")) ||
-          m.url.toLowerCase().includes("admissiondocuments")
-        );
-      }
-
-      if (activeNorm === "others") {
-        return (
-          m.category.toLowerCase().includes("other") ||
-          (m.directory && m.directory.toLowerCase().includes("other")) ||
-          m.url.toLowerCase().includes("other") ||
-          m.category.toLowerCase().includes("visual editor") ||
-          (m.directory && m.directory.toLowerCase().includes("visual editor")) ||
-          m.url.toLowerCase().includes("visual-editor") ||
-          m.url.toLowerCase().includes("visual_editor")
-        );
-      }
+      if (activeNorm === "images") return m.fileType === "image";
+      if (activeNorm === "pdfs") return m.isPdf || m.normalizedDirectory.toLowerCase() === "pdfs";
+      if (activeNorm === "videos") return m.fileType === "video";
+      if (activeNorm === "audios" || activeNorm === "audio") return m.fileType === "audio";
+      if (activeNorm === "documents") return (m.fileType === "document" && !m.isPdf) || m.normalizedDirectory.toLowerCase() === "documents";
+      if (activeNorm === "others") return m.normalizedDirectory.toLowerCase() === "others" || m.normalizedCategory.toLowerCase() === "others";
 
       const catNorm = m.normalizedCategory.toLowerCase();
       const dirNorm = m.normalizedDirectory.toLowerCase();
@@ -695,7 +864,7 @@ export function CloudinaryGalleryModal({
         m.url.toLowerCase().includes(activeNorm)
       );
     });
-  }, [mediaList, deferredSearch, activeCategory]);
+  }, [scopedMediaList, deferredSearch, activeCategory]);
 
   // Reset pagination count on search or category changes
   useEffect(() => {
@@ -739,9 +908,21 @@ export function CloudinaryGalleryModal({
   );
 
   // Stable callbacks to avoid re-rendering memoized cards
-  const handleSelectCard = useCallback((url: string) => {
-    setSelectedUrl(url);
-  }, []);
+  const handleSelectCard = useCallback(
+    (url: string) => {
+      if (multiSelect) {
+        setSelectedUrls((prev) => {
+          const exists = prev.includes(url);
+          const next = exists ? prev.filter((u) => u !== url) : [...prev, url];
+          setSelectedUrl(next.length === 1 ? next[0] : next[next.length - 1] || null);
+          return next;
+        });
+      } else {
+        setSelectedUrl(url);
+      }
+    },
+    [multiSelect],
+  );
 
   const handlePreviewCard = useCallback((url: string) => {
     setPreviewFileUrl(url);
@@ -765,11 +946,16 @@ export function CloudinaryGalleryModal({
         const headers: Record<string, string> = {};
         if (token) headers["Authorization"] = `Bearer ${token}`;
 
-        await http.delete(`${API_URL}/gallery/${encodeURIComponent(cleanId)}`, { headers });
+        if (item.source === "cloudinary") {
+          await http.delete(`${API_URL}/uploads/${encodeURIComponent(item.url)}`, { headers });
+        } else {
+          await http.delete(`${API_URL}/gallery/${encodeURIComponent(cleanId)}`, { headers });
+        }
         setMediaList((prev) => prev.filter((m) => m.url !== item.url && m.id !== item.id));
         if (selectedUrl === item.url) {
           setSelectedUrl("");
         }
+        setSelectedUrls((prev) => prev.filter((u) => u !== item.url));
       } catch (err: any) {
         console.error("Failed to delete file from gallery:", err);
         alert(err?.response?.data?.message || "Failed to delete file from gallery.");
@@ -809,10 +995,10 @@ export function CloudinaryGalleryModal({
           <div>
             <h2 className="font-display text-xl font-bold text-[#102a4c] flex items-center gap-2">
               <ImageIcon className="text-amber-500" size={20} />
-              {title}
+              {modalTitle}
             </h2>
             <p className="text-xs text-slate-500 mt-0.5">
-              Pick any file (Image, Video, PDF, Document, Audio) from Cloudinary media gallery or upload a new one.
+              {filterMeta.subtitle}
             </p>
           </div>
 
@@ -852,10 +1038,11 @@ export function CloudinaryGalleryModal({
           {/* Upload Button */}
           <label className="flex cursor-pointer items-center justify-center gap-2 rounded-xl bg-[#1a5d9c] px-4 py-2 text-xs font-bold text-white shadow-sm hover:bg-[#102a4c] transition shrink-0">
             {uploading ? <LoaderCircle size={15} className="animate-spin" /> : <UploadCloud size={15} />}
-            <span>{uploading ? "Uploading..." : "Upload New File"}</span>
+            <span>{uploading ? "Uploading..." : multiSelect ? "Upload New File(s)" : "Upload New File"}</span>
             <input
               type="file"
-              accept="image/*,video/*,audio/*,application/pdf,.doc,.docx,.xls,.xlsx,.ppt,.pptx,.txt,.csv,.zip"
+              accept={uploadAccept}
+              multiple={multiSelect}
               onChange={handleFileUpload}
               disabled={uploading}
               className="hidden"
@@ -877,8 +1064,16 @@ export function CloudinaryGalleryModal({
           </div>
           {categories.map((cat) => {
             const isSelected = activeCategory.toLowerCase() === cat.toLowerCase();
-            const isSpecial = cat === "All" || cat === "Videos" || cat === "Documents" || cat === "Audio" || cat === "Images";
-            const displayLabel = isSpecial ? cat : formatCategoryDisplay(cat);
+            const isSpecial =
+              cat === "All" ||
+              cat === "Images" ||
+              cat === "PDFs" ||
+              cat === "Videos" ||
+              cat === "Audios" ||
+              cat === "Documents" ||
+              cat === "Others";
+            const displayLabel =
+              cat === "All" ? filterMeta.allLabel : isSpecial ? cat : formatCategoryDisplay(cat);
 
             return (
               <button
@@ -925,22 +1120,30 @@ export function CloudinaryGalleryModal({
           ) : filteredMedia.length === 0 ? (
             <div className="py-16 text-center border-2 border-dashed border-slate-200 rounded-2xl bg-slate-50/50">
               <ImageIcon size={36} className="mx-auto text-slate-300" />
-              <p className="mt-2 text-sm font-bold text-slate-600">No media files found</p>
+              <p className="mt-2 text-sm font-bold text-slate-600">{filterMeta.emptyTitle}</p>
               <p className="text-xs text-slate-400 mt-1">Try a different search query or upload a new file above.</p>
             </div>
           ) : (
             <>
               <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-4">
-                {visibleItems.map((item) => (
-                  <MediaCardItem
-                    key={item.id}
-                    item={item}
-                    isSelected={selectedUrl === item.url}
-                    onSelect={handleSelectCard}
-                    onPreview={handlePreviewCard}
-                    onDelete={handleDeleteCard}
-                  />
-                ))}
+                {visibleItems.map((item) => {
+                  const selIdx = multiSelect ? selectedUrls.indexOf(item.url) : -1;
+                  const isCardSelected = multiSelect ? selIdx !== -1 : selectedUrl === item.url;
+                  const canonical = getCanonicalAssetKey(item.url) || item.url;
+                  const isAlreadyAdded = existingKeySet.has(canonical);
+                  return (
+                    <MediaCardItem
+                      key={item.id}
+                      item={item}
+                      isSelected={isCardSelected}
+                      selectionOrder={multiSelect && selIdx !== -1 ? selIdx + 1 : undefined}
+                      isAlreadyAdded={isAlreadyAdded}
+                      onSelect={handleSelectCard}
+                      onPreview={handlePreviewCard}
+                      onDelete={handleDeleteCard}
+                    />
+                  );
+                })}
               </div>
 
               {/* Infinite scroll sentinel */}
@@ -963,42 +1166,92 @@ export function CloudinaryGalleryModal({
         </div>
 
         {/* Modal Footer */}
-        <div className="flex items-center justify-between border-t border-slate-100 bg-slate-50/80 px-6 py-4">
-          <span className="text-xs text-slate-500 truncate max-w-xs font-mono">
-            {selectedUrl ? selectedUrl : "Select a file above to pick media URL"}
-          </span>
+        <div className="flex flex-wrap items-center justify-between gap-3 border-t border-slate-100 bg-slate-50/80 px-6 py-4">
+          <div className="flex items-center gap-2 min-w-0">
+            {multiSelect ? (
+              <>
+                <span className="inline-flex items-center gap-1.5 rounded-full bg-blue-50 border border-blue-200 px-3 py-1 text-xs font-bold text-[#1a5d9c]">
+                  {selectedUrls.length} {selectedUrls.length === 1 ? "image" : "images"} selected
+                </span>
+                {selectedUrls.length > 0 && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setSelectedUrls([]);
+                      setSelectedUrl(null);
+                    }}
+                    className="text-xs font-semibold text-slate-500 hover:text-red-600 transition cursor-pointer"
+                  >
+                    Clear selection
+                  </button>
+                )}
+              </>
+            ) : (
+              <span className="text-xs text-slate-500 truncate max-w-xs font-mono">
+                {selectedUrl ? selectedUrl : "Select a file above to pick media URL"}
+              </span>
+            )}
+          </div>
           <div className="flex items-center gap-3 shrink-0">
             <button
               type="button"
               onClick={onClose}
-              className="rounded-xl border border-slate-200 bg-white px-4 py-2 text-xs font-bold text-slate-600 hover:bg-slate-50"
+              className="rounded-xl border border-slate-200 bg-white px-4 py-2 text-xs font-bold text-slate-600 hover:bg-slate-50 cursor-pointer"
             >
               Cancel
             </button>
-            {selectedUrl && getFileType(selectedUrl) === "image" && (
+            {((multiSelect && selectedUrls.length === 1) || (!multiSelect && selectedUrl)) &&
+              selectedUrl &&
+              getFileType(selectedUrl) === "image" && (
+                <button
+                  type="button"
+                  onClick={() => setIsStudioOpen(true)}
+                  className="flex items-center gap-1.5 rounded-xl border border-blue-200 bg-blue-50 px-4 py-2 text-xs font-bold text-blue-700 hover:bg-blue-100 disabled:opacity-40 transition cursor-pointer"
+                >
+                  <Scissors size={14} />
+                  <span>Edit & Crop First</span>
+                </button>
+              )}
+            {multiSelect ? (
               <button
                 type="button"
-                onClick={() => setIsStudioOpen(true)}
-                className="flex items-center gap-1.5 rounded-xl border border-blue-200 bg-blue-50 px-4 py-2 text-xs font-bold text-blue-700 hover:bg-blue-100 disabled:opacity-40 transition cursor-pointer"
+                disabled={selectedUrls.length === 0}
+                onClick={() => {
+                  const resolved = selectedUrls.map((u) => getAssetUrl(u));
+                  if (resolved.length > 0) {
+                    if (onSelectImages) {
+                      onSelectImages(resolved);
+                    } else if (onSelectImage) {
+                      onSelectImage(resolved[0]);
+                    }
+                    onClose();
+                  }
+                }}
+                className="flex items-center gap-1.5 rounded-xl bg-[#1a5d9c] px-5 py-2 text-xs font-bold text-white shadow-md hover:bg-[#102a4c] disabled:opacity-40 transition cursor-pointer"
               >
-                <Scissors size={14} />
-                <span>Edit & Crop First</span>
+                <Check size={15} />
+                <span>
+                  {selectedUrls.length > 0
+                    ? `Add ${selectedUrls.length} Selected ${selectedUrls.length === 1 ? "Image" : "Images"}`
+                    : "Select Images"}
+                </span>
+              </button>
+            ) : (
+              <button
+                type="button"
+                disabled={!selectedUrl}
+                onClick={() => {
+                  if (selectedUrl) {
+                    onSelectImage?.(getAssetUrl(selectedUrl));
+                    onClose();
+                  }
+                }}
+                className="flex items-center gap-1.5 rounded-xl bg-[#1a5d9c] px-5 py-2 text-xs font-bold text-white shadow-md hover:bg-[#102a4c] disabled:opacity-40 transition cursor-pointer"
+              >
+                <Check size={15} />
+                <span>Use Selected File</span>
               </button>
             )}
-            <button
-              type="button"
-              disabled={!selectedUrl}
-              onClick={() => {
-                if (selectedUrl) {
-                  onSelectImage(getAssetUrl(selectedUrl));
-                  onClose();
-                }
-              }}
-              className="flex items-center gap-1.5 rounded-xl bg-[#1a5d9c] px-5 py-2 text-xs font-bold text-white shadow-md hover:bg-[#102a4c] disabled:opacity-40 transition cursor-pointer"
-            >
-              <Check size={15} />
-              <span>Use Selected File</span>
-            </button>
           </div>
         </div>
       </div>
@@ -1008,7 +1261,11 @@ export function CloudinaryGalleryModal({
         onClose={() => setIsStudioOpen(false)}
         initialData={selectedUrl}
         onApply={({ src }) => {
-          onSelectImage(src);
+          if (multiSelect) {
+            onSelectImages?.([src]);
+          } else {
+            onSelectImage?.(src);
+          }
           setIsStudioOpen(false);
           onClose();
         }}
