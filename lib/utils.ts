@@ -350,3 +350,69 @@ export function isPhoneField(fieldName: string): boolean {
   const lower = fieldName.toLowerCase();
   return lower.includes("phone") || lower.includes("contact") || lower === "mobile";
 }
+
+export const MAX_MULTI_IMAGE_COUNT = 10;
+export const MAX_MULTI_IMAGE_TOTAL_BYTES = 10 * 1024 * 1024; // 10 MB
+
+export function isImageFileCandidate(file: File): boolean {
+  return (
+    file.type.startsWith("image/") ||
+    /\.(jpg|jpeg|png|webp|gif|svg|bmp|ico|avif|tiff?|heic|heif)$/i.test(file.name)
+  );
+}
+
+/**
+ * Validates selected image files against:
+ * - image-only file check
+ * - maximum 10 images per selection (including optional existingCount)
+ * - maximum 10 MB total size (including optional existingBytes)
+ */
+export function validateMultiImageSelection(
+  files: File[],
+  options?: {
+    maxCount?: number;
+    maxTotalBytes?: number;
+    existingCount?: number;
+    existingBytes?: number;
+    contextLabel?: string;
+  },
+): { validFiles: File[]; error: string | null } {
+  const maxCount = options?.maxCount ?? MAX_MULTI_IMAGE_COUNT;
+  const maxTotalBytes = options?.maxTotalBytes ?? MAX_MULTI_IMAGE_TOTAL_BYTES;
+  const existingCount = options?.existingCount ?? 0;
+  const existingBytes = options?.existingBytes ?? 0;
+  const labelSuffix = options?.contextLabel ? ` for ${options.contextLabel}` : "";
+
+  const imageFiles = files.filter(isImageFileCandidate);
+  if (imageFiles.length === 0) {
+    return {
+      validFiles: [],
+      error: `Only image files (JPG, PNG, WebP, GIF, SVG) are allowed${labelSuffix}.`,
+    };
+  }
+
+  const totalCount = existingCount + imageFiles.length;
+  if (totalCount > maxCount) {
+    return {
+      validFiles: [],
+      error: `Maximum ${maxCount} images can be selected at once (selected ${totalCount}). Please select ${maxCount} or fewer images.`,
+    };
+  }
+
+  const batchBytes = imageFiles.reduce((sum, f) => sum + (f.size || 0), 0);
+  const totalBytes = existingBytes + batchBytes;
+  if (totalBytes > maxTotalBytes) {
+    const totalMb = (totalBytes / (1024 * 1024)).toFixed(2);
+    const maxMb = (maxTotalBytes / (1024 * 1024)).toFixed(0);
+    return {
+      validFiles: [],
+      error: `Selected images total ${totalMb} MB, which crosses the ${maxMb} MB limit. Please select fewer or smaller images.`,
+    };
+  }
+
+  const skippedCount = files.length - imageFiles.length;
+  const warning =
+    skippedCount > 0 ? `${skippedCount} non-image file(s) skipped.` : null;
+
+  return { validFiles: imageFiles, error: warning };
+}

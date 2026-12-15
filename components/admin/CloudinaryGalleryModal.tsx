@@ -24,7 +24,16 @@ import {
 } from "lucide-react";
 import http from "@/lib/http";
 import { getOptionalApi, unwrapCollection, API_URL } from "@/lib/api-client";
-import { getAssetUrl, getCanonicalAssetKey, getMediaDeliveryPreset, setMediaDeliveryPreset } from "@/lib/utils";
+import {
+  getAssetUrl,
+  getCanonicalAssetKey,
+  getMediaDeliveryPreset,
+  setMediaDeliveryPreset,
+  MAX_MULTI_IMAGE_COUNT,
+  MAX_MULTI_IMAGE_TOTAL_BYTES,
+  isImageFileCandidate,
+  validateMultiImageSelection,
+} from "@/lib/utils";
 import { ImageStudioModal } from "./ImageStudioModal";
 import { FileViewerModal } from "@/components/ui/FileViewerModal";
 import { PdfCanvasThumbnail } from "@/components/ui/PdfCanvasThumbnail";
@@ -59,6 +68,8 @@ export interface CloudinaryGalleryModalProps {
   onSelectImage?: (url: string) => void;
   onSelectImages?: (urls: string[]) => void;
   multiSelect?: boolean;
+  maxSelection?: number;
+  maxTotalBytes?: number;
   existingUrls?: string[];
   title?: string;
   fileTypeFilter?: GalleryFileTypeFilter;
@@ -71,6 +82,7 @@ export interface MediaItem {
   category: string;
   directory?: string;
   source: "database" | "cloudinary";
+  bytes?: number;
   fileType: "image" | "video" | "audio" | "document";
   isPdf: boolean;
   isExcel: boolean;
@@ -144,6 +156,7 @@ export function createMediaItem(raw: {
   category: string;
   directory?: string;
   source: "database" | "cloudinary";
+  bytes?: number;
 }): MediaItem {
   const fileType = getFileType(raw.url, raw.title);
   const isPdf = isPdfFile(raw.url, raw.title);
@@ -485,6 +498,8 @@ export function CloudinaryGalleryModal({
   onSelectImage,
   onSelectImages,
   multiSelect = false,
+  maxSelection = MAX_MULTI_IMAGE_COUNT,
+  maxTotalBytes = MAX_MULTI_IMAGE_TOTAL_BYTES,
   existingUrls = [],
   title,
   fileTypeFilter = "all",
@@ -611,6 +626,12 @@ export function CloudinaryGalleryModal({
                 category,
                 directory: dir,
                 source: "database",
+                bytes:
+                  typeof item.bytes === "number"
+                    ? item.bytes
+                    : typeof item.size === "number"
+                      ? item.size
+                      : undefined,
               });
             });
           }
@@ -654,7 +675,40 @@ export function CloudinaryGalleryModal({
       setUploadError("");
     }
 
-    const filesToUpload = multiSelect ? validFiles : [validFiles[0]];
+    let filesToUpload = multiSelect ? validFiles : [validFiles[0]];
+
+    const shouldEnforceImageLimits =
+      fileTypeFilter === "image" || filesToUpload.some(isImageFileCandidate);
+    if (shouldEnforceImageLimits) {
+      const existingSelectedCount = multiSelect ? selectedUrls.length : 0;
+      const bytesByUrl = new Map<string, number>();
+      mediaList.forEach((m) => {
+        if (typeof m.bytes === "number" && m.bytes > 0) {
+          bytesByUrl.set(m.url, m.bytes);
+        }
+      });
+      const existingSelectedBytes = multiSelect
+        ? selectedUrls.reduce((sum, u) => sum + (bytesByUrl.get(u) || 0), 0)
+        : 0;
+
+      const imageBatch = filesToUpload.filter(isImageFileCandidate);
+      if (imageBatch.length > 0) {
+        const validation = validateMultiImageSelection(imageBatch, {
+          maxCount: maxSelection,
+          maxTotalBytes,
+          existingCount: existingSelectedCount,
+          existingBytes: existingSelectedBytes,
+        });
+        if (validation.validFiles.length === 0) {
+          setUploadError(validation.error || filterMeta.invalidUploadError);
+          return;
+        }
+        if (fileTypeFilter === "image") {
+          filesToUpload = validation.validFiles;
+        }
+      }
+    }
+
     setUploading(true);
 
     const token =
@@ -750,6 +804,7 @@ export function CloudinaryGalleryModal({
           category: chosenCategory,
           directory: resolvedDir,
           source: "cloudinary",
+          bytes: file.size,
         });
 
         setMediaList((prev) => {
@@ -907,21 +962,58 @@ export function CloudinaryGalleryModal({
     [visibleCount, filteredMedia.length]
   );
 
+  const bytesByMediaUrl = useMemo(() => {
+    const map = new Map<string, number>();
+    mediaList.forEach((m) => {
+      if (typeof m.bytes === "number" && m.bytes > 0) {
+        map.set(m.url, m.bytes);
+      }
+    });
+    return map;
+  }, [mediaList]);
+
   // Stable callbacks to avoid re-rendering memoized cards
   const handleSelectCard = useCallback(
     (url: string) => {
       if (multiSelect) {
         setSelectedUrls((prev) => {
           const exists = prev.includes(url);
-          const next = exists ? prev.filter((u) => u !== url) : [...prev, url];
-          setSelectedUrl(next.length === 1 ? next[0] : next[next.length - 1] || null);
-          return next;
+          if (exists) {
+            setUploadError("");
+            const next = prev.filter((u) => u !== url);
+            setSelectedUrl(next.length === 1 ? next[0] : next[next.length - 1] || null);
+            return next;
+          }
+
+          if (prev.length >= maxSelection) {
+            setUploadError(`Maximum ${maxSelection} images can be selected at once.`);
+            return prev;
+          }
+
+          const nextList = [...prev, url];
+          const knownTotalBytes = nextList.reduce(
+            (sum, u) => sum + (bytesByMediaUrl.get(u) || 0),
+            0,
+          );
+          if (knownTotalBytes > maxTotalBytes) {
+            const totalMb = (knownTotalBytes / (1024 * 1024)).toFixed(2);
+            const maxMb = (maxTotalBytes / (1024 * 1024)).toFixed(0);
+            setUploadError(
+              `Selected images total ${totalMb} MB, which crosses the ${maxMb} MB limit.`,
+            );
+            return prev;
+          }
+
+          setUploadError("");
+          setSelectedUrl(url);
+          return nextList;
         });
       } else {
+        setUploadError("");
         setSelectedUrl(url);
       }
     },
-    [multiSelect],
+    [multiSelect, maxSelection, maxTotalBytes, bytesByMediaUrl],
   );
 
   const handlePreviewCard = useCallback((url: string) => {
@@ -1171,7 +1263,10 @@ export function CloudinaryGalleryModal({
             {multiSelect ? (
               <>
                 <span className="inline-flex items-center gap-1.5 rounded-full bg-blue-50 border border-blue-200 px-3 py-1 text-xs font-bold text-[#1a5d9c]">
-                  {selectedUrls.length} {selectedUrls.length === 1 ? "image" : "images"} selected
+                  {selectedUrls.length}/{maxSelection} {selectedUrls.length === 1 ? "image" : "images"} selected
+                </span>
+                <span className="text-[11px] font-semibold text-slate-400 hidden sm:inline">
+                  Max {maxSelection} images • {(maxTotalBytes / (1024 * 1024)).toFixed(0)} MB limit
                 </span>
                 {selectedUrls.length > 0 && (
                   <button
@@ -1179,6 +1274,7 @@ export function CloudinaryGalleryModal({
                     onClick={() => {
                       setSelectedUrls([]);
                       setSelectedUrl(null);
+                      setUploadError("");
                     }}
                     className="text-xs font-semibold text-slate-500 hover:text-red-600 transition cursor-pointer"
                   >
@@ -1217,7 +1313,7 @@ export function CloudinaryGalleryModal({
                 type="button"
                 disabled={selectedUrls.length === 0}
                 onClick={() => {
-                  const resolved = selectedUrls.map((u) => getAssetUrl(u));
+                  const resolved = selectedUrls.slice(0, maxSelection).map((u) => getAssetUrl(u));
                   if (resolved.length > 0) {
                     if (onSelectImages) {
                       onSelectImages(resolved);
