@@ -875,35 +875,37 @@ export function PublicDisclosureAdmin({ apiUrl, token }: PublicDisclosureAdminPr
 
       {/* SECTION CREATE / EDIT MODAL */}
       {sectionModalOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4 backdrop-blur-xs animate-in fade-in">
-          <div className="w-full max-w-lg rounded-2xl bg-white p-6 shadow-xl border border-slate-200 animate-in zoom-in-95">
-            <div className="flex items-center justify-between border-b border-slate-100 pb-4">
-              <h3 className="text-base font-bold text-slate-900">
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-2.5 sm:p-4 backdrop-blur-xs animate-in fade-in">
+          <div className="flex w-full max-w-lg max-h-[92dvh] sm:max-h-[90dvh] flex-col overflow-hidden rounded-2xl bg-white shadow-xl border border-slate-200 animate-in zoom-in-95">
+            <div className="flex shrink-0 items-center justify-between border-b border-slate-100 px-4 py-3.5 sm:px-6 sm:py-4">
+              <h3 className="text-sm sm:text-base font-bold text-slate-900">
                 {editingSection ? "Edit Disclosure Section" : "Create New Section"}
               </h3>
               <button
+                type="button"
                 onClick={() => setSectionModalOpen(false)}
-                className="rounded-lg p-1 text-slate-400 hover:bg-slate-100 hover:text-slate-600"
+                className="rounded-lg p-1.5 text-slate-400 hover:bg-slate-100 hover:text-slate-600"
               >
                 <X size={18} />
               </button>
             </div>
 
-            <form onSubmit={handleSaveSection} className="mt-4 space-y-4">
-              <div>
-                <label className="block text-xs font-bold text-slate-700">Section Title *</label>
-                <input
-                  type="text"
-                  required
-                  value={sectionFormTitle}
-                  onChange={(e) => setSectionFormTitle(e.target.value)}
-                  placeholder="e.g. A. GENERAL INFORMATION"
-                  className="mt-1 w-full rounded-xl border border-slate-200 bg-white px-3.5 py-2 text-xs font-semibold text-slate-900 focus:border-[#1a5d9c] focus:outline-hidden"
-                />
+            <form onSubmit={handleSaveSection} className="flex flex-1 min-h-0 flex-col">
+              <div className="flex-1 min-h-0 overflow-y-auto px-4 py-4 sm:px-6 sm:py-5 space-y-4">
+                <div>
+                  <label className="block text-xs font-bold text-slate-700">Section Title *</label>
+                  <input
+                    type="text"
+                    required
+                    value={sectionFormTitle}
+                    onChange={(e) => setSectionFormTitle(e.target.value)}
+                    placeholder="e.g. A. GENERAL INFORMATION"
+                    className="mt-1 w-full rounded-xl border border-slate-200 bg-white px-3.5 py-2 text-xs font-semibold text-slate-900 focus:border-[#1a5d9c] focus:outline-hidden"
+                  />
+                </div>
               </div>
 
-
-              <div className="flex items-center justify-end gap-2.5 border-t border-slate-100 pt-4">
+              <div className="flex shrink-0 flex-wrap items-center justify-end gap-2.5 border-t border-slate-100 bg-white px-4 py-3.5 sm:px-6 sm:py-4">
                 <button
                   type="button"
                   onClick={() => setSectionModalOpen(false)}
@@ -927,236 +929,239 @@ export function PublicDisclosureAdmin({ apiUrl, token }: PublicDisclosureAdminPr
 
       {/* ROW CREATE / EDIT MODAL */}
       {rowModalOpen && targetSection && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4 backdrop-blur-xs animate-in fade-in overflow-y-auto">
-          <div className="w-full max-w-xl rounded-2xl bg-white p-6 shadow-xl border border-slate-200 my-8 animate-in zoom-in-95">
-            <div className="flex items-center justify-between border-b border-slate-100 pb-4">
-              <div>
-                <h3 className="text-base font-bold text-slate-900">
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-2.5 sm:p-4 backdrop-blur-xs animate-in fade-in">
+          <div className="flex w-full max-w-xl max-h-[92dvh] sm:max-h-[90dvh] flex-col overflow-hidden rounded-2xl bg-white shadow-xl border border-slate-200 animate-in zoom-in-95">
+            <div className="flex shrink-0 items-start justify-between gap-3 border-b border-slate-100 px-4 py-3.5 sm:px-6 sm:py-4">
+              <div className="min-w-0">
+                <h3 className="text-sm sm:text-base font-bold text-slate-900">
                   {editingRowIndex !== null ? "Edit Disclosure Row" : "Add Disclosure Row"}
                 </h3>
-                <p className="text-xs text-slate-500 font-medium">
+                <p className="text-xs text-slate-500 font-medium truncate">
                   In section: <span className="font-bold text-slate-700">{targetSection.sectionTitle}</span>
                 </p>
               </div>
               <button
+                type="button"
                 onClick={handleCancelRowModal}
-                className="rounded-lg p-1 text-slate-400 hover:bg-slate-100 hover:text-slate-600"
+                className="shrink-0 rounded-lg p-1.5 text-slate-400 hover:bg-slate-100 hover:text-slate-600"
               >
                 <X size={18} />
               </button>
             </div>
 
-            <form onSubmit={handleSaveRow} className="mt-4 space-y-4">
-              <div className="grid grid-cols-4 gap-3">
-                <div className="col-span-1">
-                  <label className="block text-xs font-bold text-slate-700">Sr. No. *</label>
-                  <input
-                    type="text"
-                    required
-                    value={rowSrNo}
-                    onChange={(e) => setRowSrNo(e.target.value)}
-                    placeholder="1, A, I..."
-                    className="mt-1 w-full rounded-xl border border-slate-200 bg-white px-3 py-2 font-mono text-xs font-semibold text-slate-900 focus:border-[#1a5d9c] focus:outline-hidden"
-                  />
-                </div>
-
-                <div className="col-span-3">
-                  <label className="block text-xs font-bold text-slate-700">Information / Heading *</label>
-                  <input
-                    type="text"
-                    required
-                    value={rowTitle}
-                    onChange={(e) => setRowTitle(e.target.value)}
-                    placeholder="e.g. COPIES OF AFFILIATION LETTER"
-                    className="mt-1 w-full rounded-xl border border-slate-200 bg-white px-3.5 py-2 text-xs font-semibold text-slate-900 focus:border-[#1a5d9c] focus:outline-hidden"
-                  />
-                </div>
-              </div>
-
-              {/* Content Mode Switcher */}
-              <div>
-                <label className="block text-xs font-bold text-slate-700 mb-1.5">Row Content Format</label>
-                <div className="grid grid-cols-3 gap-2 rounded-xl bg-slate-100 p-1 text-center">
-                  <button
-                    type="button"
-                    onClick={() => setRowMode("detail_only")}
-                    className={`rounded-lg py-1.5 text-xs font-bold transition-all ${
-                      rowMode === "detail_only" ? "bg-white text-slate-900 shadow-xs" : "text-slate-600 hover:text-slate-900"
-                    }`}
-                  >
-                    Text Detail Only
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setRowMode("doc_only")}
-                    className={`rounded-lg py-1.5 text-xs font-bold transition-all ${
-                      rowMode === "doc_only" ? "bg-white text-slate-900 shadow-xs" : "text-slate-600 hover:text-slate-900"
-                    }`}
-                  >
-                    Document Only
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setRowMode("both")}
-                    className={`rounded-lg py-1.5 text-xs font-bold transition-all ${
-                      rowMode === "both" ? "bg-white text-slate-900 shadow-xs" : "text-slate-600 hover:text-slate-900"
-                    }`}
-                  >
-                    Text & Document
-                  </button>
-                </div>
-              </div>
-
-              {/* Text Detail field */}
-              {(rowMode === "detail_only" || rowMode === "both") && (
-                <div>
-                  <label className="block text-xs font-bold text-slate-700">
-                    Text Detail {rowMode === "detail_only" ? "*" : "(Optional if document attached)"}
-                  </label>
-                  <textarea
-                    rows={3}
-                    value={rowDetail}
-                    onChange={(e) => setRowDetail(e.target.value)}
-                    placeholder="Enter multiline text details or description…"
-                    className="mt-1 w-full rounded-xl border border-slate-200 bg-white p-3 text-xs font-medium text-slate-900 focus:border-[#1a5d9c] focus:outline-hidden"
-                  />
-                </div>
-              )}
-
-              {/* Document / Link Configuration */}
-              {(rowMode === "doc_only" || rowMode === "both") && (
-                <div className="rounded-xl border border-slate-200 bg-slate-50/60 p-4 space-y-3.5">
-                  <div className="flex items-center justify-between">
-                    <span className="text-xs font-bold text-slate-800 flex items-center gap-1.5">
-                      <FileText className="size-4 text-[#1a5d9c]" /> Attached Document / Link
-                    </span>
-                    <div className="flex items-center gap-2">
-                      <button
-                        type="button"
-                        onClick={() => setRowDocType("PDF")}
-                        className={`rounded-md px-2 py-1 text-[11px] font-bold ${
-                          rowDocType === "PDF" ? "bg-[#102a4c] text-white" : "bg-white text-slate-600 border border-slate-200"
-                        }`}
-                      >
-                        PDF Document
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => setRowDocType("LINK")}
-                        className={`rounded-md px-2 py-1 text-[11px] font-bold ${
-                          rowDocType === "LINK" ? "bg-[#102a4c] text-white" : "bg-white text-slate-600 border border-slate-200"
-                        }`}
-                      >
-                        External Link
-                      </button>
-                    </div>
-                  </div>
-
-                  {rowDocType === "PDF" ? (
-                    <div className="space-y-2.5">
-                      {rowDocUrl ? (
-                        <div className="rounded-xl border border-blue-200 bg-gradient-to-r from-blue-50/70 to-indigo-50/40 p-3.5">
-                          <div className="flex items-center justify-between gap-2">
-                            <div className="flex items-center gap-2.5 min-w-0">
-                              <div className="grid h-9 w-9 shrink-0 place-items-center rounded-xl bg-blue-100 text-[#1a5d9c] shadow-2xs">
-                                <FileText className="size-5" />
-                              </div>
-                              <div className="min-w-0">
-                                <p className="truncate text-xs font-bold text-slate-900" title={rowDocUrl}>
-                                  {toCleanRelativeAssetPath(rowDocUrl)}
-                                </p>
-                                <span className="inline-flex items-center gap-1 text-[10px] font-semibold text-emerald-700">
-                                  <CheckCircle2 size={11} /> Stored in Gallery &middot; Attached
-                                </span>
-                              </div>
-                            </div>
-
-                            <div className="flex items-center gap-1.5 shrink-0">
-                              <button
-                                type="button"
-                                onClick={() => {
-                                  setPreviewUrl(getAssetUrl(rowDocUrl) || rowDocUrl);
-                                  setPreviewTitle(rowTitle || "Document Preview");
-                                }}
-                                className="rounded-lg bg-white px-2.5 py-1 text-[11px] font-bold text-[#1a5d9c] border border-blue-200 hover:bg-blue-50 cursor-pointer shadow-2xs transition-colors"
-                              >
-                                Preview
-                              </button>
-                              <button
-                                type="button"
-                                onClick={() => setIsGalleryOpen(true)}
-                                className="inline-flex items-center gap-1 rounded-lg bg-white px-2.5 py-1 text-[11px] font-bold text-slate-700 border border-slate-200 hover:bg-slate-50 cursor-pointer shadow-2xs transition-colors"
-                                title="Change document from gallery"
-                              >
-                                <FolderOpen size={12} className="text-[#1a5d9c]" />
-                                Change
-                              </button>
-                              <button
-                                type="button"
-                                onClick={() => setRowDocUrl("")}
-                                className="rounded-lg p-1 text-slate-400 hover:bg-red-50 hover:text-red-600 cursor-pointer transition-colors"
-                                title="Remove document attachment"
-                              >
-                                <X size={16} />
-                              </button>
-                            </div>
-                          </div>
-                        </div>
-                      ) : (
-                        <div
-                          onClick={() => setIsGalleryOpen(true)}
-                          className="flex flex-col items-center justify-center rounded-xl border-2 border-dashed border-blue-200 bg-gradient-to-b from-blue-50/40 via-white to-blue-50/20 p-6 text-center cursor-pointer transition-all hover:border-[#1a5d9c] hover:bg-blue-50/60 group"
-                        >
-                          <div className="grid h-12 w-12 place-items-center rounded-2xl bg-blue-100/90 text-[#1a5d9c] shadow-xs group-hover:scale-105 transition-transform">
-                            <FolderOpen className="size-6" />
-                          </div>
-                          <span className="mt-2.5 text-xs font-bold text-slate-900 group-hover:text-[#1a5d9c] transition-colors">
-                            Select Stored Document from Media Gallery
-                          </span>
-                          <p className="mt-0.5 text-[11px] text-slate-500 max-w-sm">
-                            Choose from stored affiliation certificates, inspection reports, audit compliance PDFs, or upload into the gallery.
-                          </p>
-                          <button
-                            type="button"
-                            onClick={(e) => {
-                              e.stopPropagation();
-                              setIsGalleryOpen(true);
-                            }}
-                            className="mt-3.5 inline-flex items-center gap-2 rounded-xl bg-[#102a4c] hover:bg-[#1a5d9c] px-4 py-2 text-xs font-bold text-white shadow-xs transition-all cursor-pointer"
-                          >
-                            <FolderOpen size={14} />
-                            Browse Stored Files
-                          </button>
-                        </div>
-                      )}
-                    </div>
-                  ) : (
-                    <div>
-                      <label className="block text-[11px] font-bold text-slate-600">External URL *</label>
-                      <input
-                        type="url"
-                        value={rowDocUrl}
-                        onChange={(e) => setRowDocUrl(e.target.value)}
-                        placeholder="https://example.com/document.pdf or youtube.com/..."
-                        className="mt-1 w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-medium text-slate-900 focus:border-[#1a5d9c] focus:outline-hidden"
-                      />
-                    </div>
-                  )}
-
-                  <div className="pt-1">
-                    <label className="block text-[11px] font-bold text-slate-600">Button Label</label>
+            <form onSubmit={handleSaveRow} className="flex flex-1 min-h-0 flex-col">
+              <div className="flex-1 min-h-0 overflow-y-auto px-4 py-4 sm:px-6 sm:py-5 space-y-4">
+                <div className="grid grid-cols-1 sm:grid-cols-4 gap-3">
+                  <div className="sm:col-span-1">
+                    <label className="block text-xs font-bold text-slate-700">Sr. No. *</label>
                     <input
                       type="text"
-                      value={rowDocLabel}
-                      onChange={(e) => setRowDocLabel(e.target.value)}
-                      placeholder="VIEW"
-                      className="mt-1 w-full max-w-xs rounded-xl border border-slate-200 bg-white px-3 py-1.5 text-xs font-bold text-slate-900 focus:border-[#1a5d9c] focus:outline-hidden"
+                      required
+                      value={rowSrNo}
+                      onChange={(e) => setRowSrNo(e.target.value)}
+                      placeholder="1, A, I..."
+                      className="mt-1 w-full rounded-xl border border-slate-200 bg-white px-3 py-2 font-mono text-xs font-semibold text-slate-900 focus:border-[#1a5d9c] focus:outline-hidden"
+                    />
+                  </div>
+
+                  <div className="sm:col-span-3">
+                    <label className="block text-xs font-bold text-slate-700">Information / Heading *</label>
+                    <input
+                      type="text"
+                      required
+                      value={rowTitle}
+                      onChange={(e) => setRowTitle(e.target.value)}
+                      placeholder="e.g. COPIES OF AFFILIATION LETTER"
+                      className="mt-1 w-full rounded-xl border border-slate-200 bg-white px-3.5 py-2 text-xs font-semibold text-slate-900 focus:border-[#1a5d9c] focus:outline-hidden"
                     />
                   </div>
                 </div>
-              )}
 
-              <div className="flex items-center justify-end gap-2.5 border-t border-slate-100 pt-4">
+                {/* Content Mode Switcher */}
+                <div>
+                  <label className="block text-xs font-bold text-slate-700 mb-1.5">Row Content Format</label>
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-1.5 sm:gap-2 rounded-xl bg-slate-100 p-1 text-center">
+                    <button
+                      type="button"
+                      onClick={() => setRowMode("detail_only")}
+                      className={`rounded-lg px-2.5 py-2 sm:py-1.5 text-xs font-bold transition-all ${
+                        rowMode === "detail_only" ? "bg-white text-slate-900 shadow-xs" : "text-slate-600 hover:text-slate-900"
+                      }`}
+                    >
+                      Text Detail Only
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setRowMode("doc_only")}
+                      className={`rounded-lg px-2.5 py-2 sm:py-1.5 text-xs font-bold transition-all ${
+                        rowMode === "doc_only" ? "bg-white text-slate-900 shadow-xs" : "text-slate-600 hover:text-slate-900"
+                      }`}
+                    >
+                      Document Only
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setRowMode("both")}
+                      className={`rounded-lg px-2.5 py-2 sm:py-1.5 text-xs font-bold transition-all ${
+                        rowMode === "both" ? "bg-white text-slate-900 shadow-xs" : "text-slate-600 hover:text-slate-900"
+                      }`}
+                    >
+                      Text & Document
+                    </button>
+                  </div>
+                </div>
+
+                {/* Text Detail field */}
+                {(rowMode === "detail_only" || rowMode === "both") && (
+                  <div>
+                    <label className="block text-xs font-bold text-slate-700">
+                      Text Detail {rowMode === "detail_only" ? "*" : "(Optional if document attached)"}
+                    </label>
+                    <textarea
+                      rows={3}
+                      value={rowDetail}
+                      onChange={(e) => setRowDetail(e.target.value)}
+                      placeholder="Enter multiline text details or description…"
+                      className="mt-1 w-full rounded-xl border border-slate-200 bg-white p-3 text-xs font-medium text-slate-900 focus:border-[#1a5d9c] focus:outline-hidden"
+                    />
+                  </div>
+                )}
+
+                {/* Document / Link Configuration */}
+                {(rowMode === "doc_only" || rowMode === "both") && (
+                  <div className="rounded-xl border border-slate-200 bg-slate-50/60 p-3.5 sm:p-4 space-y-3.5">
+                    <div className="flex flex-col gap-2.5 sm:flex-row sm:items-center sm:justify-between">
+                      <span className="text-xs font-bold text-slate-800 flex items-center gap-1.5">
+                        <FileText className="size-4 shrink-0 text-[#1a5d9c]" /> Attached Document / Link
+                      </span>
+                      <div className="flex flex-wrap items-center gap-2">
+                        <button
+                          type="button"
+                          onClick={() => setRowDocType("PDF")}
+                          className={`flex-1 sm:flex-initial rounded-md px-2.5 py-1.5 sm:py-1 text-[11px] font-bold transition-colors ${
+                            rowDocType === "PDF" ? "bg-[#102a4c] text-white" : "bg-white text-slate-600 border border-slate-200"
+                          }`}
+                        >
+                          PDF Document
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setRowDocType("LINK")}
+                          className={`flex-1 sm:flex-initial rounded-md px-2.5 py-1.5 sm:py-1 text-[11px] font-bold transition-colors ${
+                            rowDocType === "LINK" ? "bg-[#102a4c] text-white" : "bg-white text-slate-600 border border-slate-200"
+                          }`}
+                        >
+                          External Link
+                        </button>
+                      </div>
+                    </div>
+
+                    {rowDocType === "PDF" ? (
+                      <div className="space-y-2.5">
+                        {rowDocUrl ? (
+                          <div className="rounded-xl border border-blue-200 bg-gradient-to-r from-blue-50/70 to-indigo-50/40 p-3 sm:p-3.5">
+                            <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+                              <div className="flex items-center gap-2.5 min-w-0">
+                                <div className="grid h-9 w-9 shrink-0 place-items-center rounded-xl bg-blue-100 text-[#1a5d9c] shadow-2xs">
+                                  <FileText className="size-5" />
+                                </div>
+                                <div className="min-w-0">
+                                  <p className="truncate text-xs font-bold text-slate-900" title={rowDocUrl}>
+                                    {toCleanRelativeAssetPath(rowDocUrl)}
+                                  </p>
+                                  <span className="inline-flex items-center gap-1 text-[10px] font-semibold text-emerald-700">
+                                    <CheckCircle2 size={11} /> Stored in Gallery &middot; Attached
+                                  </span>
+                                </div>
+                              </div>
+
+                              <div className="flex flex-wrap items-center justify-end gap-1.5 shrink-0">
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    setPreviewUrl(getAssetUrl(rowDocUrl) || rowDocUrl);
+                                    setPreviewTitle(rowTitle || "Document Preview");
+                                  }}
+                                  className="rounded-lg bg-white px-2.5 py-1 text-[11px] font-bold text-[#1a5d9c] border border-blue-200 hover:bg-blue-50 cursor-pointer shadow-2xs transition-colors"
+                                >
+                                  Preview
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => setIsGalleryOpen(true)}
+                                  className="inline-flex items-center gap-1 rounded-lg bg-white px-2.5 py-1 text-[11px] font-bold text-slate-700 border border-slate-200 hover:bg-slate-50 cursor-pointer shadow-2xs transition-colors"
+                                  title="Change document from gallery"
+                                >
+                                  <FolderOpen size={12} className="text-[#1a5d9c]" />
+                                  Change
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => setRowDocUrl("")}
+                                  className="rounded-lg p-1 text-slate-400 hover:bg-red-50 hover:text-red-600 cursor-pointer transition-colors"
+                                  title="Remove document attachment"
+                                >
+                                  <X size={16} />
+                                </button>
+                              </div>
+                            </div>
+                          </div>
+                        ) : (
+                          <div
+                            onClick={() => setIsGalleryOpen(true)}
+                            className="flex flex-col items-center justify-center rounded-xl border-2 border-dashed border-blue-200 bg-gradient-to-b from-blue-50/40 via-white to-blue-50/20 p-4 sm:p-6 text-center cursor-pointer transition-all hover:border-[#1a5d9c] hover:bg-blue-50/60 group"
+                          >
+                            <div className="grid h-11 w-11 sm:h-12 sm:w-12 place-items-center rounded-2xl bg-blue-100/90 text-[#1a5d9c] shadow-xs group-hover:scale-105 transition-transform">
+                              <FolderOpen className="size-5 sm:size-6" />
+                            </div>
+                            <span className="mt-2.5 text-xs font-bold text-slate-900 group-hover:text-[#1a5d9c] transition-colors">
+                              Select Stored Document from Media Gallery
+                            </span>
+                            <p className="mt-0.5 text-[11px] text-slate-500 max-w-sm">
+                              Choose from stored affiliation certificates, inspection reports, audit compliance PDFs, or upload into the gallery.
+                            </p>
+                            <button
+                              type="button"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                setIsGalleryOpen(true);
+                              }}
+                              className="mt-3.5 inline-flex items-center gap-2 rounded-xl bg-[#102a4c] hover:bg-[#1a5d9c] px-4 py-2 text-xs font-bold text-white shadow-xs transition-all cursor-pointer"
+                            >
+                              <FolderOpen size={14} />
+                              Browse Stored Files
+                            </button>
+                          </div>
+                        )}
+                      </div>
+                    ) : (
+                      <div>
+                        <label className="block text-[11px] font-bold text-slate-600">External URL *</label>
+                        <input
+                          type="url"
+                          value={rowDocUrl}
+                          onChange={(e) => setRowDocUrl(e.target.value)}
+                          placeholder="https://example.com/document.pdf or youtube.com/..."
+                          className="mt-1 w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-medium text-slate-900 focus:border-[#1a5d9c] focus:outline-hidden"
+                        />
+                      </div>
+                    )}
+
+                    <div className="pt-1">
+                      <label className="block text-[11px] font-bold text-slate-600">Button Label</label>
+                      <input
+                        type="text"
+                        value={rowDocLabel}
+                        onChange={(e) => setRowDocLabel(e.target.value)}
+                        placeholder="VIEW"
+                        className="mt-1 w-full sm:max-w-xs rounded-xl border border-slate-200 bg-white px-3 py-1.5 text-xs font-bold text-slate-900 focus:border-[#1a5d9c] focus:outline-hidden"
+                      />
+                    </div>
+                  </div>
+                )}
+              </div>
+
+              <div className="flex shrink-0 flex-wrap items-center justify-end gap-2.5 border-t border-slate-100 bg-white px-4 py-3.5 sm:px-6 sm:py-4">
                 <button
                   type="button"
                   onClick={handleCancelRowModal}
@@ -1180,8 +1185,8 @@ export function PublicDisclosureAdmin({ apiUrl, token }: PublicDisclosureAdminPr
 
       {/* CONFIRMATION MODAL */}
       {deleteConfirm && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4 backdrop-blur-xs animate-in fade-in">
-          <div className="w-full max-w-sm rounded-2xl bg-white p-6 shadow-xl border border-slate-200 animate-in zoom-in-95">
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-2.5 sm:p-4 backdrop-blur-xs animate-in fade-in">
+          <div className="w-full max-w-sm max-h-[90dvh] overflow-y-auto rounded-2xl bg-white p-5 sm:p-6 shadow-xl border border-slate-200 animate-in zoom-in-95">
             <div className="grid size-10 place-items-center rounded-xl bg-red-50 text-red-600">
               <Trash2 className="size-5" />
             </div>
@@ -1222,15 +1227,15 @@ export function PublicDisclosureAdmin({ apiUrl, token }: PublicDisclosureAdminPr
 
       {/* STATUTORY & NOTICE CONFIG MODAL */}
       {configModalOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4 backdrop-blur-xs animate-in fade-in overflow-y-auto">
-          <div className="w-full max-w-lg rounded-2xl bg-white p-6 shadow-xl border border-slate-200 my-8 animate-in zoom-in-95">
-            <div className="flex items-center justify-between border-b border-slate-100 pb-4">
-              <div className="flex items-center gap-2.5">
-                <div className="grid size-9 place-items-center rounded-xl bg-blue-600/10 text-[#1a5d9c]">
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-2.5 sm:p-4 backdrop-blur-xs animate-in fade-in">
+          <div className="flex w-full max-w-lg max-h-[92dvh] sm:max-h-[90dvh] flex-col overflow-hidden rounded-2xl bg-white shadow-xl border border-slate-200 animate-in zoom-in-95">
+            <div className="flex shrink-0 items-start justify-between gap-3 border-b border-slate-100 px-4 py-3.5 sm:px-6 sm:py-4">
+              <div className="flex items-center gap-2.5 min-w-0">
+                <div className="grid size-9 shrink-0 place-items-center rounded-xl bg-blue-600/10 text-[#1a5d9c]">
                   <ShieldCheck className="size-5" />
                 </div>
-                <div>
-                  <h3 className="text-base font-bold text-slate-900">
+                <div className="min-w-0">
+                  <h3 className="text-sm sm:text-base font-bold text-slate-900">
                     Statutory & Compliance Notice
                   </h3>
                   <p className="text-xs text-slate-500 font-medium">
@@ -1239,112 +1244,115 @@ export function PublicDisclosureAdmin({ apiUrl, token }: PublicDisclosureAdminPr
                 </div>
               </div>
               <button
+                type="button"
                 onClick={() => setConfigModalOpen(false)}
-                className="rounded-lg p-1 text-slate-400 hover:bg-slate-100 hover:text-slate-600 cursor-pointer"
+                className="shrink-0 rounded-lg p-1.5 text-slate-400 hover:bg-slate-100 hover:text-slate-600 cursor-pointer"
               >
                 <X size={18} />
               </button>
             </div>
 
-            <form onSubmit={handleSaveConfig} className="mt-5 space-y-4">
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
-                <div>
-                  <label className="block text-xs font-bold text-slate-700 mb-1">
-                    CBSE Affiliation No. *
-                  </label>
-                  <input
-                    type="text"
-                    required
-                    value={configAffiliationNo}
-                    onChange={(e) => setConfigAffiliationNo(e.target.value)}
-                    placeholder="e.g. 330833"
-                    className="w-full rounded-xl border border-slate-200 bg-white px-3.5 py-2 font-mono text-xs font-bold text-slate-900 focus:border-[#1a5d9c] focus:outline-hidden focus:ring-2 focus:ring-[#1a5d9c]/10"
-                  />
+            <form onSubmit={handleSaveConfig} className="flex flex-1 min-h-0 flex-col">
+              <div className="flex-1 min-h-0 overflow-y-auto px-4 py-4 sm:px-6 sm:py-5 space-y-4">
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+                  <div>
+                    <label className="block text-xs font-bold text-slate-700 mb-1">
+                      CBSE Affiliation No. *
+                    </label>
+                    <input
+                      type="text"
+                      required
+                      value={configAffiliationNo}
+                      onChange={(e) => setConfigAffiliationNo(e.target.value)}
+                      placeholder="e.g. 330833"
+                      className="w-full rounded-xl border border-slate-200 bg-white px-3.5 py-2 font-mono text-xs font-bold text-slate-900 focus:border-[#1a5d9c] focus:outline-hidden focus:ring-2 focus:ring-[#1a5d9c]/10"
+                    />
+                  </div>
+
+                  <div>
+                    <label className="block text-xs font-bold text-slate-700 mb-1">
+                      School Code *
+                    </label>
+                    <input
+                      type="text"
+                      required
+                      value={configSchoolCode}
+                      onChange={(e) => setConfigSchoolCode(e.target.value)}
+                      placeholder="e.g. 65830"
+                      className="w-full rounded-xl border border-slate-200 bg-white px-3.5 py-2 font-mono text-xs font-bold text-slate-900 focus:border-[#1a5d9c] focus:outline-hidden focus:ring-2 focus:ring-[#1a5d9c]/10"
+                    />
+                  </div>
                 </div>
 
+                {/* Show Notice Switch */}
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 rounded-xl border border-slate-200 bg-slate-50/70 p-3.5">
+                  <div>
+                    <span className="text-xs font-bold text-slate-800">
+                      Display Notice on Web Portal
+                    </span>
+                    <p className="text-[11px] text-slate-500">
+                      Show the compliance notice bar at the top of the Mandatory Disclosure page
+                    </p>
+                  </div>
+                  <label className="relative inline-flex shrink-0 self-start sm:self-center items-center cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={configShowNotice}
+                      onChange={(e) => setConfigShowNotice(e.target.checked)}
+                      className="sr-only peer"
+                    />
+                    <div className="w-11 h-6 bg-slate-300 peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-slate-300 after:border after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:bg-[#102a4c]"></div>
+                  </label>
+                </div>
+
+                {/* Compliance Note Text */}
                 <div>
                   <label className="block text-xs font-bold text-slate-700 mb-1">
-                    School Code *
+                    Compliance Remarks / Disclaimer Text
                   </label>
-                  <input
-                    type="text"
-                    required
-                    value={configSchoolCode}
-                    onChange={(e) => setConfigSchoolCode(e.target.value)}
-                    placeholder="e.g. 65830"
-                    className="w-full rounded-xl border border-slate-200 bg-white px-3.5 py-2 font-mono text-xs font-bold text-slate-900 focus:border-[#1a5d9c] focus:outline-hidden focus:ring-2 focus:ring-[#1a5d9c]/10"
+                  <textarea
+                    rows={3}
+                    value={configComplianceNote}
+                    onChange={(e) => setConfigComplianceNote(e.target.value)}
+                    placeholder="Fields marked [Enter details] and document links are awaiting the school's verified information."
+                    className="w-full rounded-xl border border-slate-200 bg-white p-3 text-xs font-medium text-slate-900 focus:border-[#1a5d9c] focus:outline-hidden focus:ring-2 focus:ring-[#1a5d9c]/10"
                   />
-                </div>
-              </div>
-
-              {/* Show Notice Switch */}
-              <div className="flex items-center justify-between rounded-xl border border-slate-200 bg-slate-50/70 p-3.5">
-                <div>
-                  <span className="text-xs font-bold text-slate-800">
-                    Display Notice on Web Portal
-                  </span>
-                  <p className="text-[11px] text-slate-500">
-                    Show the compliance notice bar at the top of the Mandatory Disclosure page
+                  <p className="mt-1 text-[11px] text-slate-400">
+                    This text will be appended to the Affiliation No and School Code on the web portal.
                   </p>
                 </div>
-                <label className="relative inline-flex items-center cursor-pointer">
-                  <input
-                    type="checkbox"
-                    checked={configShowNotice}
-                    onChange={(e) => setConfigShowNotice(e.target.checked)}
-                    className="sr-only peer"
-                  />
-                  <div className="w-11 h-6 bg-slate-300 peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-slate-300 after:border after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:bg-[#102a4c]"></div>
-                </label>
-              </div>
 
-              {/* Compliance Note Text */}
-              <div>
-                <label className="block text-xs font-bold text-slate-700 mb-1">
-                  Compliance Remarks / Disclaimer Text
-                </label>
-                <textarea
-                  rows={3}
-                  value={configComplianceNote}
-                  onChange={(e) => setConfigComplianceNote(e.target.value)}
-                  placeholder="Fields marked [Enter details] and document links are awaiting the school's verified information."
-                  className="w-full rounded-xl border border-slate-200 bg-white p-3 text-xs font-medium text-slate-900 focus:border-[#1a5d9c] focus:outline-hidden focus:ring-2 focus:ring-[#1a5d9c]/10"
-                />
-                <p className="mt-1 text-[11px] text-slate-400">
-                  This text will be appended to the Affiliation No and School Code on the web portal.
-                </p>
-              </div>
-
-              {/* Portal Live Preview */}
-              <div className="space-y-1 pt-1">
-                <span className="text-[11px] font-bold uppercase tracking-wider text-slate-400">
-                  Portal Live Preview
-                </span>
-                <div className="relative overflow-hidden rounded-xl border border-blue-200/90 border-l-4 border-l-[#1a5d9c] bg-gradient-to-r from-blue-50/80 via-slate-50/60 to-sky-50/50 p-3 shadow-2xs">
-                  <div className="flex items-start gap-2.5">
-                    <div className="grid size-6 place-items-center rounded-md bg-blue-600/10 text-[#1a5d9c] shrink-0 mt-0.5">
-                      <ShieldCheck className="size-3.5" />
+                {/* Portal Live Preview */}
+                <div className="space-y-1 pt-1">
+                  <span className="text-[11px] font-bold uppercase tracking-wider text-slate-400">
+                    Portal Live Preview
+                  </span>
+                  <div className="relative overflow-hidden rounded-xl border border-blue-200/90 border-l-4 border-l-[#1a5d9c] bg-gradient-to-r from-blue-50/80 via-slate-50/60 to-sky-50/50 p-3 shadow-2xs">
+                    <div className="flex items-start gap-2.5">
+                      <div className="grid size-6 place-items-center rounded-md bg-blue-600/10 text-[#1a5d9c] shrink-0 mt-0.5">
+                        <ShieldCheck className="size-3.5" />
+                      </div>
+                      <p className="text-[11px] leading-relaxed text-slate-700">
+                        <span className="font-semibold text-slate-800">
+                          CBSE Affiliation No. <span className="font-bold text-[#102a4c]">{configAffiliationNo || "—"}</span>
+                        </span>
+                        <span className="text-blue-500 font-bold mx-1.5">·</span>
+                        <span className="font-semibold text-slate-800">
+                          School Code <span className="font-bold text-[#102a4c]">{configSchoolCode || "—"}</span>
+                        </span>
+                        {configComplianceNote && (
+                          <>
+                            <span className="text-slate-400 mx-1.5">·</span>
+                            <span className="text-slate-600 font-normal">{configComplianceNote}</span>
+                          </>
+                        )}
+                      </p>
                     </div>
-                    <p className="text-[11px] leading-relaxed text-slate-700">
-                      <span className="font-semibold text-slate-800">
-                        CBSE Affiliation No. <span className="font-bold text-[#102a4c]">{configAffiliationNo || "—"}</span>
-                      </span>
-                      <span className="text-blue-500 font-bold mx-1.5">·</span>
-                      <span className="font-semibold text-slate-800">
-                        School Code <span className="font-bold text-[#102a4c]">{configSchoolCode || "—"}</span>
-                      </span>
-                      {configComplianceNote && (
-                        <>
-                          <span className="text-slate-400 mx-1.5">·</span>
-                          <span className="text-slate-600 font-normal">{configComplianceNote}</span>
-                        </>
-                      )}
-                    </p>
                   </div>
                 </div>
               </div>
 
-              <div className="flex items-center justify-end gap-2.5 border-t border-slate-100 pt-4">
+              <div className="flex shrink-0 flex-wrap items-center justify-end gap-2.5 border-t border-slate-100 bg-white px-4 py-3.5 sm:px-6 sm:py-4">
                 <button
                   type="button"
                   onClick={() => setConfigModalOpen(false)}
