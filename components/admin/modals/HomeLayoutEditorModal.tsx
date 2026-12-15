@@ -24,6 +24,7 @@ import {
   Sparkles,
   Monitor,
   Smartphone,
+  GripVertical,
 } from "lucide-react";
 import { RecordItem } from "../types/admin.types";
 import { API_URL } from "../config/admin.config";
@@ -107,6 +108,11 @@ export function HomeLayoutEditorModal({
   const [isPopupGalleryOpen, setIsPopupGalleryOpen] = useState<boolean>(false);
   const [isSec7GalleryOpen, setIsSec7GalleryOpen] = useState<boolean>(false);
   const [sec7ReplaceIdx, setSec7ReplaceIdx] = useState<number | null>(null);
+  const [popupDraggedIdx, setPopupDraggedIdx] = useState<number | null>(null);
+  const [popupDragOverIdx, setPopupDragOverIdx] = useState<number | null>(null);
+  const [sec7DraggedIdx, setSec7DraggedIdx] = useState<number | null>(null);
+  const [sec7DragOverIdx, setSec7DragOverIdx] = useState<number | null>(null);
+  const [sec7InputActiveIdx, setSec7InputActiveIdx] = useState<number | null>(null);
   const [galleryPickerTarget, setGalleryPickerTarget] = useState<"popupBanner" | "introVideo" | "videoPoster" | null>(null);
   const [galleryPickerCallback, setGalleryPickerCallback] = useState<((url: string) => void) | null>(null);
   const [galleryTitle, setGalleryTitle] = useState<string>("Cloudinary Media Gallery");
@@ -1095,6 +1101,67 @@ export function HomeLayoutEditorModal({
     sec7[0] = { ...sec7[0], cardItem: [] };
     updateHome((prev) => ({ ...prev, "section-7": sec7 }));
   };
+
+  /** Shared drag-and-drop handlers matching Hero Poster card reordering. */
+  const createCardDragHandlers = (
+    draggedIdx: number | null,
+    setDraggedIdx: React.Dispatch<React.SetStateAction<number | null>>,
+    dragOverIdx: number | null,
+    setDragOverIdx: React.Dispatch<React.SetStateAction<number | null>>,
+    onMove: (fromIdx: number, toIdx: number) => void,
+    blockedIdx: number | null = null,
+  ) => ({
+    onDragStart: (e: React.DragEvent, index: number) => {
+      if (blockedIdx === index) {
+        e.preventDefault();
+        return;
+      }
+      setDraggedIdx(index);
+      e.dataTransfer.effectAllowed = "move";
+      e.dataTransfer.setData("text/plain", String(index));
+    },
+    onDragOver: (e: React.DragEvent, index: number) => {
+      e.preventDefault();
+      e.dataTransfer.dropEffect = "move";
+      if (dragOverIdx !== index) {
+        setDragOverIdx(index);
+      }
+    },
+    onDragLeave: (e: React.DragEvent, index: number) => {
+      if (!e.currentTarget.contains(e.relatedTarget as Node) && dragOverIdx === index) {
+        setDragOverIdx(null);
+      }
+    },
+    onDrop: (e: React.DragEvent, targetIndex: number) => {
+      e.preventDefault();
+      if (draggedIdx !== null && draggedIdx !== targetIndex) {
+        onMove(draggedIdx, targetIndex);
+      }
+      setDraggedIdx(null);
+      setDragOverIdx(null);
+    },
+    onDragEnd: () => {
+      setDraggedIdx(null);
+      setDragOverIdx(null);
+    },
+  });
+
+  const popupDragHandlers = createCardDragHandlers(
+    popupDraggedIdx,
+    setPopupDraggedIdx,
+    popupDragOverIdx,
+    setPopupDragOverIdx,
+    movePopupBannerImage,
+  );
+
+  const sec7DragHandlers = createCardDragHandlers(
+    sec7DraggedIdx,
+    setSec7DraggedIdx,
+    sec7DragOverIdx,
+    setSec7DragOverIdx,
+    moveSec7Card,
+    sec7InputActiveIdx,
+  );
 
   const addItemToSection = (secKey: string, defaultObj: any) => {
     updateHome((prev) => {
@@ -2085,7 +2152,7 @@ export function HomeLayoutEditorModal({
                         </span>
                       </label>
                       <p className="text-[11px] text-slate-500 mt-0.5">
-                        Select multiple images from Gallery (images only) or upload from your device. Reorder pages anytime.
+                        Select multiple images from Gallery (images only) or upload from your device. Drag or reorder pages anytime.
                       </p>
                     </div>
 
@@ -2166,10 +2233,24 @@ export function HomeLayoutEditorModal({
                     <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-3">
                       {popupBannerImages.map((rawUrl, idx) => {
                         const resolved = getAssetUrl(rawUrl) || rawUrl;
+                        const isBeingDragged = popupDraggedIdx === idx;
+                        const isDragTarget = popupDragOverIdx === idx && popupDraggedIdx !== null && popupDraggedIdx !== idx;
                         return (
                           <div
                             key={`${rawUrl}-${idx}`}
-                            className="group relative flex flex-col overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-2xs hover:border-blue-300 hover:shadow-md transition-all"
+                            draggable
+                            onDragStart={(e) => popupDragHandlers.onDragStart(e, idx)}
+                            onDragOver={(e) => popupDragHandlers.onDragOver(e, idx)}
+                            onDragLeave={(e) => popupDragHandlers.onDragLeave(e, idx)}
+                            onDrop={(e) => popupDragHandlers.onDrop(e, idx)}
+                            onDragEnd={popupDragHandlers.onDragEnd}
+                            className={`group relative flex flex-col overflow-hidden rounded-2xl border-2 bg-white transition-all cursor-grab active:cursor-grabbing shadow-2xs ${
+                              isBeingDragged ? "opacity-40 scale-95 border-amber-400" : ""
+                            } ${
+                              isDragTarget
+                                ? "border-[#1a5d9c] ring-2 ring-[#1a5d9c]/30 shadow-md"
+                                : "border-slate-200 hover:border-blue-300 hover:shadow-md"
+                            }`}
                           >
                             <div className="relative aspect-[4/3] w-full bg-slate-950 flex items-center justify-center overflow-hidden p-1.5">
                               {/* eslint-disable-next-line @next/next/no-img-element */}
@@ -2183,16 +2264,17 @@ export function HomeLayoutEditorModal({
                               <img
                                 src={resolved}
                                 alt={`Pop-Up Page ${idx + 1}`}
-                                className="relative z-[1] h-full w-full object-contain transition-transform duration-300 group-hover:scale-[1.03]"
+                                className="relative z-[1] h-full w-full object-contain pointer-events-none transition-transform duration-300 group-hover:scale-[1.03]"
                               />
                               <span
-                                className={`absolute top-2 left-2 z-[2] rounded-full px-2.5 py-0.5 text-[10px] font-extrabold shadow-md ${
+                                className={`absolute top-2 left-2 z-[2] inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-[10px] font-extrabold shadow-md ${
                                   idx === 0
                                     ? "bg-amber-400 text-slate-950"
                                     : "bg-slate-900/85 text-white border border-white/20"
                                 }`}
                               >
-                                {idx === 0 ? "Page 1 (First)" : `Page ${idx + 1}`}
+                                <GripVertical size={10} />
+                                <span>{idx === 0 ? "Page 1 (First)" : `Page ${idx + 1}`}</span>
                               </span>
                             </div>
 
@@ -3704,7 +3786,7 @@ export function HomeLayoutEditorModal({
                         </span>
                       </label>
                       <p className="text-[11px] text-slate-500 mt-0.5">
-                        Select multiple images from Gallery (images only) or upload from your device. Reorder photos anytime.
+                        Select multiple images from Gallery (images only) or upload from your device. Drag or reorder photos anytime.
                       </p>
                     </div>
 
@@ -3796,10 +3878,24 @@ export function HomeLayoutEditorModal({
                     <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
                       {cardsList.map((card, cardIdx) => {
                         const resolved = card.fileUrl ? getAssetUrl(card.fileUrl) || card.fileUrl : "";
+                        const isBeingDragged = sec7DraggedIdx === cardIdx;
+                        const isDragTarget = sec7DragOverIdx === cardIdx && sec7DraggedIdx !== null && sec7DraggedIdx !== cardIdx;
                         return (
                           <div
-                            key={`sec7-card-${cardIdx}`}
-                            className="group relative flex flex-col overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-2xs hover:border-blue-300 hover:shadow-md transition-all"
+                            key={`${card.fileUrl || "card"}-${cardIdx}`}
+                            draggable={sec7InputActiveIdx !== cardIdx}
+                            onDragStart={(e) => sec7DragHandlers.onDragStart(e, cardIdx)}
+                            onDragOver={(e) => sec7DragHandlers.onDragOver(e, cardIdx)}
+                            onDragLeave={(e) => sec7DragHandlers.onDragLeave(e, cardIdx)}
+                            onDrop={(e) => sec7DragHandlers.onDrop(e, cardIdx)}
+                            onDragEnd={sec7DragHandlers.onDragEnd}
+                            className={`group relative flex flex-col overflow-hidden rounded-2xl border-2 bg-white transition-all cursor-grab active:cursor-grabbing shadow-2xs ${
+                              isBeingDragged ? "opacity-40 scale-95 border-amber-400" : ""
+                            } ${
+                              isDragTarget
+                                ? "border-[#1a5d9c] ring-2 ring-[#1a5d9c]/30 shadow-md"
+                                : "border-slate-200 hover:border-blue-300 hover:shadow-md"
+                            }`}
                           >
                             <div className="relative aspect-[4/3] w-full bg-slate-950 flex items-center justify-center overflow-hidden p-1.5">
                               {resolved ? (
@@ -3819,30 +3915,37 @@ export function HomeLayoutEditorModal({
                                       e.currentTarget.onerror = null;
                                       e.currentTarget.src = "/assets/Settings/Home/hero-campus.png";
                                     }}
-                                    className="relative z-[1] h-full w-full object-contain transition-transform duration-300 group-hover:scale-[1.03]"
+                                    className="relative z-[1] h-full w-full object-contain pointer-events-none transition-transform duration-300 group-hover:scale-[1.03]"
                                   />
                                 </>
                               ) : (
-                                <div className="flex h-full w-full items-center justify-center text-xs text-slate-400">
+                                <div className="pointer-events-none flex h-full w-full items-center justify-center text-xs text-slate-400">
                                   No image
                                 </div>
                               )}
                               <span
-                                className={`absolute top-2 left-2 z-[2] rounded-full px-2.5 py-0.5 text-[10px] font-extrabold shadow-md ${
+                                className={`absolute top-2 left-2 z-[2] inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-[10px] font-extrabold shadow-md ${
                                   cardIdx === 0
                                     ? "bg-amber-400 text-slate-950"
                                     : "bg-slate-900/85 text-white border border-white/20"
                                 }`}
                               >
-                                {cardIdx === 0 ? "Photo 1 (First)" : `Photo ${cardIdx + 1}`}
+                                <GripVertical size={10} />
+                                <span>{cardIdx === 0 ? "Photo 1 (First)" : `Photo ${cardIdx + 1}`}</span>
                               </span>
                             </div>
 
-                            <div className="p-2.5 border-t border-slate-100 bg-white">
+                            <div
+                              className="p-2.5 border-t border-slate-100 bg-white"
+                              onMouseEnter={() => setSec7InputActiveIdx(cardIdx)}
+                              onMouseLeave={() => setSec7InputActiveIdx((prev) => (prev === cardIdx ? null : prev))}
+                            >
                               <input
                                 type="text"
                                 placeholder="Image Caption / Title"
                                 value={card.title || card.heading || ""}
+                                onFocus={() => setSec7InputActiveIdx(cardIdx)}
+                                onBlur={() => setSec7InputActiveIdx((prev) => (prev === cardIdx ? null : prev))}
                                 onChange={(e) => {
                                   const sec7 = [...(homeObj["section-7"] || [{}])];
                                   const cards = [...(sec7[0].cardItem || [])];
@@ -3850,7 +3953,7 @@ export function HomeLayoutEditorModal({
                                   sec7[0] = { ...sec7[0], cardItem: cards };
                                   updateHome((prev) => ({ ...prev, "section-7": sec7 }));
                                 }}
-                                className="w-full rounded-xl border border-slate-200 bg-slate-50/50 px-3 py-1.5 text-xs font-semibold text-slate-800 outline-none focus:border-[#1a5d9c] focus:bg-white"
+                                className="w-full cursor-text rounded-xl border border-slate-200 bg-slate-50/50 px-3 py-1.5 text-xs font-semibold text-slate-800 outline-none focus:border-[#1a5d9c] focus:bg-white"
                               />
                             </div>
 
