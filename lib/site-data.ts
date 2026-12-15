@@ -57,6 +57,10 @@ export interface PopupBannerSetting {
   enabled?: boolean;
   delaySeconds?: number;
   imageUrl?: string;
+  imageUrls?: string[];
+  pageTurnEnabled?: boolean;
+  pageTurnIntervalSeconds?: number;
+  pageTurnAnimation?: boolean;
   showTitle?: boolean;
   title?: string;
   subtitle?: string;
@@ -69,7 +73,7 @@ export interface PopupBannerSetting {
   imageFit?: "contain" | "cover" | "fill";
   imagePosition?: "center" | "top" | "bottom";
   aspectRatio?: "auto" | "16/9" | "16/10" | "4/3" | "1/1" | "3/2" | "2/1";
-  bannerStyle?: "card" | "full-bleed" | "side-by-side" | "concept1" | "concept2" | "concept3" | "concept4";
+  bannerStyle?: "card" | "full-bleed" | "side-by-side" | "concept1" | "concept2" | "concept3" | "concept4" | "flipbook";
   showInlineForm?: boolean;
   imageBorderRadius?: number;
   showImageZoomOnClick?: boolean;
@@ -871,15 +875,33 @@ export function getPopupBannerConfig(siteData?: SiteData | null): Required<Popup
     ...((identityObj?.popupBanner as PopupBannerSetting | undefined) ?? {}),
   };
 
-  const enabled = isOnline ? pb.enabled === true || (pb.enabled !== false && Boolean(text(pb.imageUrl).trim())) : pb.enabled !== false;
-  const delaySeconds = typeof pb.delaySeconds === "number" ? pb.delaySeconds : (Number(pb.delaySeconds) || 1);
+  const rawDbImages = Array.isArray(pb.imageUrls)
+    ? pb.imageUrls.filter((u): u is string => typeof u === "string" && u.trim().length > 0).map((u) => u.trim())
+    : [];
   const rawDbImage = text(pb.imageUrl).trim();
-  const rawImageUrl = isOnline
-    ? rawDbImage
-    : (rawDbImage || DEFAULT_ASSETS.popupImage);
-  const resolvedImageUrl = rawImageUrl
-    ? (imageUrl(rawImageUrl) || getAssetUrl(rawImageUrl) || rawImageUrl)
-    : "";
+  const baseImageList = rawDbImages.length > 0
+    ? rawDbImages
+    : rawDbImage
+      ? [rawDbImage]
+      : isOnline
+        ? []
+        : [DEFAULT_ASSETS.popupImage];
+
+  const resolvedImageUrls = baseImageList
+    .map((raw) => imageUrl(raw) || getAssetUrl(raw) || raw)
+    .filter((u): u is string => Boolean(u));
+  const resolvedImageUrl = resolvedImageUrls[0] || "";
+
+  const enabled = isOnline ? pb.enabled === true || (pb.enabled !== false && resolvedImageUrls.length > 0) : pb.enabled !== false;
+  const delaySeconds = typeof pb.delaySeconds === "number" ? pb.delaySeconds : (Number(pb.delaySeconds) || 1);
+  const pageTurnEnabled = pb.pageTurnEnabled !== false;
+  const rawTurnInterval = typeof pb.pageTurnIntervalSeconds === "number"
+    ? pb.pageTurnIntervalSeconds
+    : Number(pb.pageTurnIntervalSeconds);
+  const pageTurnIntervalSeconds = Number.isFinite(rawTurnInterval) && rawTurnInterval >= 1
+    ? Math.min(60, Math.round(rawTurnInterval))
+    : 4;
+  const pageTurnAnimation = pb.pageTurnAnimation !== false;
   const showTitle = pb.showTitle !== false;
   const rawTitle = pb.title !== undefined ? text(pb.title).trim() : "";
   const title = showTitle ? (rawTitle !== "" ? rawTitle : "Enquiry") : "";
@@ -888,15 +910,17 @@ export function getPopupBannerConfig(siteData?: SiteData | null): Required<Popup
   const closeButtonText = text(pb.closeButtonText) || "Close";
   const onlyOncePerSession = pb.onlyOncePerSession === true;
   const modalWidth = (["sm", "md", "lg", "xl", "full", "custom"].includes(pb.modalWidth || "") ? pb.modalWidth : "lg") as "sm" | "md" | "lg" | "xl" | "full" | "custom";
-  const imageWidth = typeof pb.imageWidth === "number" ? pb.imageWidth : (Number(pb.imageWidth) || 600);
-  const imageMaxHeight = typeof pb.imageMaxHeight === "number" ? pb.imageMaxHeight : (Number(pb.imageMaxHeight) || 400);
-  const imageFit = (pb.imageFit === "contain" || pb.imageFit === "fill") ? pb.imageFit : "cover";
+  const parsedImgWidth = typeof pb.imageWidth === "number" ? pb.imageWidth : Number(pb.imageWidth);
+  const imageWidth = Number.isFinite(parsedImgWidth) && parsedImgWidth > 0 ? parsedImgWidth : 0;
+  const parsedImgHeight = typeof pb.imageMaxHeight === "number" ? pb.imageMaxHeight : Number(pb.imageMaxHeight);
+  const imageMaxHeight = Number.isFinite(parsedImgHeight) && parsedImgHeight > 0 ? parsedImgHeight : 0;
+  const imageFit = (pb.imageFit === "cover" || pb.imageFit === "fill") ? pb.imageFit : "contain";
   const imagePosition = (pb.imagePosition === "top" || pb.imagePosition === "bottom") ? pb.imagePosition : "center";
-  const aspectRatio = (["16/9", "16/10", "4/3", "1/1", "3/2", "2/1"].includes(pb.aspectRatio || "") ? pb.aspectRatio : "16/10") as "auto" | "16/9" | "16/10" | "4/3" | "1/1" | "3/2" | "2/1";
+  const aspectRatio = (["auto", "16/9", "16/10", "4/3", "1/1", "3/2", "2/1"].includes(pb.aspectRatio || "") ? pb.aspectRatio : "auto") as "auto" | "16/9" | "16/10" | "4/3" | "1/1" | "3/2" | "2/1";
   let rawStyle: string = pb.bannerStyle || "concept1";
   if (rawStyle === "concept5") rawStyle = "concept3";
   if (rawStyle === "concept6") rawStyle = "concept4";
-  const bannerStyle = (["card", "full-bleed", "side-by-side", "concept1", "concept2", "concept3", "concept4"].includes(rawStyle) ? rawStyle : "concept1") as "card" | "full-bleed" | "side-by-side" | "concept1" | "concept2" | "concept3" | "concept4";
+  const bannerStyle = (["card", "full-bleed", "side-by-side", "concept1", "concept2", "concept3", "concept4", "flipbook"].includes(rawStyle) ? rawStyle : "concept1") as "card" | "full-bleed" | "side-by-side" | "concept1" | "concept2" | "concept3" | "concept4" | "flipbook";
   const showInlineForm = pb.showInlineForm === true || bannerStyle === "concept3";
   const imageBorderRadius = typeof pb.imageBorderRadius === "number" ? pb.imageBorderRadius : (Number(pb.imageBorderRadius) || 24);
   const showImageZoomOnClick = pb.showImageZoomOnClick !== false;
@@ -905,6 +929,10 @@ export function getPopupBannerConfig(siteData?: SiteData | null): Required<Popup
     enabled,
     delaySeconds,
     imageUrl: resolvedImageUrl,
+    imageUrls: resolvedImageUrls,
+    pageTurnEnabled,
+    pageTurnIntervalSeconds,
+    pageTurnAnimation,
     showTitle,
     title,
     subtitle,

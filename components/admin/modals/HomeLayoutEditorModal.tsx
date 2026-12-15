@@ -17,6 +17,13 @@ import {
   Link as LinkIcon,
   Lock,
   ChevronDown,
+  BookOpen,
+  Clock,
+  ArrowLeft,
+  ArrowRight,
+  Sparkles,
+  Monitor,
+  Smartphone,
 } from "lucide-react";
 import { RecordItem } from "../types/admin.types";
 import { API_URL } from "../config/admin.config";
@@ -25,7 +32,7 @@ import { HomeHeroTab } from "./home-layout/HomeHeroTab";
 import { HomeQuickCardsTab, CardIconPreview } from "./home-layout/HomeQuickCardsTab";
 import { AnimatePresence } from "motion/react";
 import { CloudinaryGalleryModal } from "@/components/admin/CloudinaryGalleryModal";
-import { AdmissionEnquiryForm } from "@/components/site/AdmissionEnquiryForm";
+import { PopupBannerCard } from "@/components/site/PopupBannerCard";
 import { FileUploadProgressLoader, FileUploadStatus } from "@/components/ui/FileUploadProgressLoader";
 import { getAssetUrl, ensureExternalUrl, formatHref, isExternalUrl, toCleanRelativeAssetPath } from "@/lib/utils";
 import { FIXED_SITE_PAGES, HOME_SECTION_PAGES, normalizePageUrl } from "@/lib/site-pages";
@@ -97,7 +104,7 @@ export function HomeLayoutEditorModal({
     progress: 0,
     step: "preparing",
   });
-  const [isGalleryOpen, setIsGalleryOpen] = useState<boolean>(false);
+  const [isPopupGalleryOpen, setIsPopupGalleryOpen] = useState<boolean>(false);
   const [galleryPickerTarget, setGalleryPickerTarget] = useState<"popupBanner" | "introVideo" | "videoPoster" | null>(null);
   const [galleryPickerCallback, setGalleryPickerCallback] = useState<((url: string) => void) | null>(null);
   const [galleryTitle, setGalleryTitle] = useState<string>("Cloudinary Media Gallery");
@@ -105,10 +112,10 @@ export function HomeLayoutEditorModal({
   const openGalleryPicker = (onSelect: (url: string) => void, customTitle?: string) => {
     setGalleryPickerCallback(() => onSelect);
     setGalleryTitle(customTitle || "Choose Media Asset from Gallery");
-    setIsGalleryOpen(true);
   };
   const [isFullscreen, setIsFullscreen] = useState<boolean>(false);
   const [showLivePopUpPreview, setShowLivePopUpPreview] = useState<boolean>(false);
+  const [previewViewport, setPreviewViewport] = useState<"desktop" | "mobile">("desktop");
   const [saveSuccess, setSaveSuccess] = useState<string>("");
   const [isSavingLocal, setIsSavingLocal] = useState<boolean>(false);
   const [isSavingSection, setIsSavingSection] = useState<boolean>(false);
@@ -364,9 +371,24 @@ export function HomeLayoutEditorModal({
       ...(datasource?.home?.[0]?.identity?.popupBanner || {}),
     };
   }, [datasource]);
-  const popupImage = currentPopupBanner.imageUrl
-    ? getAssetUrl(currentPopupBanner.imageUrl)
-    : "";
+
+  const popupBannerImages: string[] = useMemo(() => {
+    const rawList = Array.isArray(currentPopupBanner.imageUrls)
+      ? currentPopupBanner.imageUrls
+          .filter((u: unknown): u is string => typeof u === "string" && u.trim().length > 0)
+          .map((u: string) => u.trim())
+      : [];
+    if (rawList.length > 0) return rawList;
+    const single = typeof currentPopupBanner.imageUrl === "string" ? currentPopupBanner.imageUrl.trim() : "";
+    return single ? [single] : [];
+  }, [currentPopupBanner.imageUrls, currentPopupBanner.imageUrl]);
+
+  const popupResolvedImages: string[] = useMemo(
+    () => popupBannerImages.map((u) => getAssetUrl(u) || u).filter(Boolean),
+    [popupBannerImages],
+  );
+
+  const popupImage = popupResolvedImages[0] || "";
 
   const homeObj = useMemo(() => {
     return datasource?.home?.[0] || {};
@@ -618,8 +640,18 @@ export function HomeLayoutEditorModal({
       }
       case "whatsapp":
         return datasource?.whatsapp || homeObj?.identity?.whatsapp || {};
-      case "popupBanner":
-        return { ...(homeObj?.identity?.popupBanner || {}), ...(datasource?.popupBanner || {}) };
+      case "popupBanner": {
+        const pb = { ...(homeObj?.identity?.popupBanner || {}), ...(datasource?.popupBanner || {}) };
+        if (Array.isArray(pb.imageUrls)) {
+          pb.imageUrls = pb.imageUrls
+            .filter((u: unknown): u is string => typeof u === "string" && u.trim().length > 0)
+            .map((u: string) => toCleanRelativeAssetPath(u) || u.trim());
+          pb.imageUrl = pb.imageUrls[0] || "";
+        } else if (pb.imageUrl) {
+          pb.imageUrl = toCleanRelativeAssetPath(pb.imageUrl) || pb.imageUrl;
+        }
+        return pb;
+      }
       case "hero": {
         const hero = { ...(homeObj?.hero || {}) };
         if (Array.isArray(hero.slides) && hero.slides.length > 0) {
@@ -920,7 +952,7 @@ export function HomeLayoutEditorModal({
     });
   };
 
-  const updatePopupBannerField = (field: string, val: any) => {
+  const updatePopupBannerFields = (patch: Record<string, any>) => {
     setIsDirty(true);
     setDatasource((prev: any) => {
       const homeList = Array.isArray(prev?.home) ? [...prev.home] : [{}];
@@ -929,7 +961,7 @@ export function HomeLayoutEditorModal({
       const pbObj = {
         ...(prev?.popupBanner || {}),
         ...(identityObj.popupBanner || {}),
-        [field]: val,
+        ...patch,
       };
 
       identityObj.popupBanner = pbObj;
@@ -944,6 +976,45 @@ export function HomeLayoutEditorModal({
       setJsonText(JSON.stringify(next, null, 2));
       return next;
     });
+  };
+
+  const updatePopupBannerField = (field: string, val: any) => {
+    updatePopupBannerFields({ [field]: val });
+  };
+
+  const updatePopupBannerImages = (nextUrls: string[]) => {
+    const cleaned = nextUrls
+      .filter((u): u is string => typeof u === "string" && u.trim().length > 0)
+      .map((u) => u.trim());
+    updatePopupBannerFields({
+      imageUrls: cleaned,
+      imageUrl: cleaned[0] || "",
+    });
+  };
+
+  const appendPopupBannerImages = (urlsToAdd: string[]) => {
+    const existingSet = new Set(popupBannerImages);
+    const merged = [...popupBannerImages];
+    urlsToAdd.forEach((raw) => {
+      const clean = typeof raw === "string" ? raw.trim() : "";
+      if (clean && !existingSet.has(clean)) {
+        existingSet.add(clean);
+        merged.push(clean);
+      }
+    });
+    updatePopupBannerImages(merged);
+  };
+
+  const movePopupBannerImage = (fromIdx: number, toIdx: number) => {
+    if (toIdx < 0 || toIdx >= popupBannerImages.length || fromIdx === toIdx) return;
+    const next = [...popupBannerImages];
+    const [moved] = next.splice(fromIdx, 1);
+    next.splice(toIdx, 0, moved);
+    updatePopupBannerImages(next);
+  };
+
+  const removePopupBannerImage = (indexToRemove: number) => {
+    updatePopupBannerImages(popupBannerImages.filter((_, idx) => idx !== indexToRemove));
   };
 
   const addItemToSection = (secKey: string, defaultObj: any) => {
@@ -1915,8 +1986,7 @@ export function HomeLayoutEditorModal({
                       placeholder="Type custom headline (e.g. Enquiry)"
                       value={currentPopupBanner.title ?? ""}
                       onChange={(e) => {
-                        updatePopupBannerField("title", e.target.value);
-                        updatePopupBannerField("showTitle", true);
+                        updatePopupBannerFields({ title: e.target.value, showTitle: true });
                       }}
                       className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-semibold outline-none focus:border-[#1a5d9c]"
                     />
@@ -1924,50 +1994,330 @@ export function HomeLayoutEditorModal({
 
                 </div>
 
-                {/* Image Chooser & Gallery Modal */}
-                <div className="space-y-3 pt-2 border-t border-slate-200">
-                  <label className="text-xs font-bold text-[#102a4c] flex items-center justify-between">
-                    <span className="flex items-center gap-1.5">
-                      <ImageIcon size={15} className="text-[#1a5d9c]" /> Image Source (Upload File, Select from Gallery, or Paste URL)
-                    </span>
-                  </label>
+                {/* Multi-Image Manager (Images Only) */}
+                <div className="space-y-3.5 pt-3 border-t border-slate-200">
+                  <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
+                    <div>
+                      <label className="text-xs font-bold text-[#102a4c] flex items-center gap-2">
+                        <ImageIcon size={15} className="text-[#1a5d9c]" />
+                        <span>Pop-Up Banner Images (Multiple Pages)</span>
+                        <span className="rounded-full bg-blue-100 border border-blue-200 px-2.5 py-0.5 text-[10px] font-extrabold text-[#1a5d9c]">
+                          {popupBannerImages.length} {popupBannerImages.length === 1 ? "Page" : "Pages"}
+                        </span>
+                      </label>
+                      <p className="text-[11px] text-slate-500 mt-0.5">
+                        Select multiple images from Gallery (images only) or upload from your device. Reorder pages anytime.
+                      </p>
+                    </div>
 
-                  <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-3">
-                    <input
-                      type="text"
-                      disabled
-                      placeholder="https://res.cloudinary.com/... or /assets/..."
-                      value={currentPopupBanner.imageUrl || ""}
-                      onChange={(e) => updatePopupBannerField("imageUrl", e.target.value)}
-                      className="flex-1 rounded-xl border border-slate-200 bg-slate-100 text-slate-800 px-3 py-2 text-xs font-semibold outline-none cursor-not-allowed select-all"
-                    />
+                    <div className="flex flex-wrap items-center gap-2 shrink-0">
+                      <label className="inline-flex items-center justify-center gap-1.5 rounded-xl bg-[#1a5d9c] px-3.5 py-2 text-xs font-bold text-white hover:bg-[#102a4c] transition cursor-pointer shadow-2xs">
+                        {uploading ? <Loader2 size={14} className="animate-spin" /> : <UploadCloud size={14} />}
+                        <span>{uploading ? "Uploading…" : "Upload Image(s)"}</span>
+                        <input
+                          type="file"
+                          accept="image/*"
+                          multiple
+                          disabled={uploading}
+                          className="hidden"
+                          onChange={async (e) => {
+                            const picked = Array.from(e.target.files || []);
+                            e.target.value = "";
+                            if (picked.length === 0) return;
 
-                    <label className="inline-flex items-center justify-center gap-1.5 rounded-xl bg-[#1a5d9c] px-3.5 py-2 text-xs font-bold text-white hover:bg-[#102a4c] transition cursor-pointer shrink-0 shadow-2xs">
-                      {uploading ? <Loader2 size={14} className="animate-spin" /> : <UploadCloud size={14} />}
-                      <span>{uploading ? "Uploading…" : "Upload"}</span>
-                      <input
-                        type="file"
-                        accept="image/*"
-                        className="hidden"
-                        onChange={async (e) => {
-                          const file = e.target.files?.[0];
-                          if (file) {
-                            const url = await uploadImage(file, "Others");
-                            if (url) updatePopupBannerField("imageUrl", url);
-                          }
-                        }}
-                      />
-                    </label>
+                            const imageFiles = picked.filter(
+                              (f) =>
+                                f.type.startsWith("image/") ||
+                                /\.(jpg|jpeg|png|webp|gif|svg|bmp|ico|avif|tiff?|heic|heif)$/i.test(f.name),
+                            );
+                            if (imageFiles.length === 0) {
+                              setUploadError("Only image files (JPG, PNG, WebP, GIF, SVG) are allowed for Pop-Up Banner.");
+                              return;
+                            }
+                            if (imageFiles.length < picked.length) {
+                              setUploadError(`${picked.length - imageFiles.length} non-image file(s) skipped.`);
+                            } else {
+                              setUploadError("");
+                            }
 
-                    <button
-                      type="button"
-                      onClick={() => setIsGalleryOpen(true)}
-                      className="inline-flex items-center justify-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3.5 py-2 text-xs font-bold text-slate-700 hover:bg-slate-50 transition cursor-pointer shrink-0 shadow-2xs"
-                    >
-                      <ImageIcon size={14} className="text-amber-500" />
-                      <span>Gallery</span>
-                    </button>
+                            const uploadedUrls: string[] = [];
+                            for (const file of imageFiles) {
+                              const url = await uploadImage(file, "Others");
+                              if (url) uploadedUrls.push(url);
+                            }
+                            if (uploadedUrls.length > 0) {
+                              appendPopupBannerImages(uploadedUrls);
+                            }
+                          }}
+                        />
+                      </label>
+
+                      <button
+                        type="button"
+                        onClick={() => setIsPopupGalleryOpen(true)}
+                        className="inline-flex items-center justify-center gap-1.5 rounded-xl border border-amber-300 bg-amber-50 px-3.5 py-2 text-xs font-bold text-amber-900 hover:bg-amber-100 transition cursor-pointer shadow-2xs"
+                      >
+                        <ImageIcon size={14} className="text-amber-600" />
+                        <span>Select Images from Gallery</span>
+                      </button>
+
+                      {popupBannerImages.length > 0 && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            if (popupBannerImages.length === 1 || window.confirm(`Remove all ${popupBannerImages.length} pop-up banner images?`)) {
+                              updatePopupBannerImages([]);
+                            }
+                          }}
+                          className="inline-flex items-center justify-center gap-1 rounded-xl border border-rose-200 bg-rose-50 px-3 py-2 text-xs font-bold text-rose-700 hover:bg-rose-100 transition cursor-pointer shadow-2xs"
+                          title="Clear all selected images"
+                        >
+                          <Trash2 size={13} />
+                          <span className="hidden sm:inline">Clear All</span>
+                        </button>
+                      )}
+                    </div>
                   </div>
+
+                  {popupBannerImages.length === 0 ? (
+                    <div className="flex flex-col items-center justify-center rounded-2xl border-2 border-dashed border-slate-300 bg-white/80 px-4 py-8 text-center">
+                      <div className="grid size-12 place-items-center rounded-2xl bg-blue-50 text-[#1a5d9c] mb-2.5 border border-blue-100">
+                        <ImageIcon size={22} />
+                      </div>
+                      <p className="text-xs font-bold text-slate-700">No Pop-Up Banner images selected yet</p>
+                      <p className="text-[11px] text-slate-500 mt-1 max-w-md">
+                        Click &ldquo;Select Images from Gallery&rdquo; to pick one or multiple poster images, or upload directly from your device.
+                      </p>
+                    </div>
+                  ) : (
+                    <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-3">
+                      {popupBannerImages.map((rawUrl, idx) => {
+                        const resolved = getAssetUrl(rawUrl) || rawUrl;
+                        return (
+                          <div
+                            key={`${rawUrl}-${idx}`}
+                            className="group relative flex flex-col overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-2xs hover:border-blue-300 hover:shadow-md transition-all"
+                          >
+                            <div className="relative aspect-[4/3] w-full bg-slate-950 flex items-center justify-center overflow-hidden p-1.5">
+                              {/* eslint-disable-next-line @next/next/no-img-element */}
+                              <img
+                                src={resolved}
+                                alt=""
+                                aria-hidden="true"
+                                className="pointer-events-none absolute inset-0 h-full w-full object-cover scale-110 blur-xl opacity-35"
+                              />
+                              {/* eslint-disable-next-line @next/next/no-img-element */}
+                              <img
+                                src={resolved}
+                                alt={`Pop-Up Page ${idx + 1}`}
+                                className="relative z-[1] h-full w-full object-contain transition-transform duration-300 group-hover:scale-[1.03]"
+                              />
+                              <span
+                                className={`absolute top-2 left-2 z-[2] rounded-full px-2.5 py-0.5 text-[10px] font-extrabold shadow-md ${
+                                  idx === 0
+                                    ? "bg-amber-400 text-slate-950"
+                                    : "bg-slate-900/85 text-white border border-white/20"
+                                }`}
+                              >
+                                {idx === 0 ? "Page 1 (First)" : `Page ${idx + 1}`}
+                              </span>
+                            </div>
+
+                            <div className="flex items-center justify-between gap-1 border-t border-slate-100 bg-slate-50/80 px-2.5 py-2">
+                              <div className="flex items-center gap-1">
+                                <button
+                                  type="button"
+                                  disabled={idx === 0}
+                                  onClick={() => movePopupBannerImage(idx, idx - 1)}
+                                  className="grid size-7 place-items-center rounded-lg border border-slate-200 bg-white text-slate-600 hover:bg-blue-50 hover:text-[#1a5d9c] disabled:opacity-35 disabled:cursor-not-allowed transition cursor-pointer"
+                                  title="Move Earlier"
+                                >
+                                  <ArrowLeft size={13} />
+                                </button>
+                                <button
+                                  type="button"
+                                  disabled={idx === popupBannerImages.length - 1}
+                                  onClick={() => movePopupBannerImage(idx, idx + 1)}
+                                  className="grid size-7 place-items-center rounded-lg border border-slate-200 bg-white text-slate-600 hover:bg-blue-50 hover:text-[#1a5d9c] disabled:opacity-35 disabled:cursor-not-allowed transition cursor-pointer"
+                                  title="Move Later"
+                                >
+                                  <ArrowRight size={13} />
+                                </button>
+                              </div>
+
+                              <button
+                                type="button"
+                                onClick={() => removePopupBannerImage(idx)}
+                                className="inline-flex items-center gap-1 rounded-lg border border-rose-200 bg-white px-2 py-1 text-[10px] font-bold text-rose-600 hover:bg-rose-50 transition cursor-pointer"
+                                title="Remove image"
+                              >
+                                <Trash2 size={12} />
+                                <span>Remove</span>
+                              </button>
+                            </div>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  )}
+                </div>
+
+                {/* PAGE TURN ANIMATION & TIMING SETTINGS */}
+                <div className="rounded-2xl border border-indigo-200/80 bg-gradient-to-br from-indigo-50/70 via-blue-50/50 to-white p-4 sm:p-5 space-y-4 shadow-2xs">
+                  <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pb-3 border-b border-indigo-100">
+                    <div>
+                      <h4 className="text-xs font-black text-[#102a4c] flex items-center gap-2">
+                        <BookOpen size={15} className="text-indigo-600" />
+                        <span>Page Turn Slideshow &amp; Animation Controls</span>
+                      </h4>
+                      <p className="text-[11px] text-slate-500 mt-0.5">
+                        Set how many seconds after each page turns to the next image, and turn the 3D page-turn animation Active or Inactive.
+                      </p>
+                    </div>
+                    <span
+                      className={`inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-[10px] font-extrabold border w-fit shrink-0 ${
+                        currentPopupBanner.pageTurnAnimation !== false
+                          ? "bg-emerald-50 text-emerald-700 border-emerald-200"
+                          : "bg-slate-100 text-slate-600 border-slate-200"
+                      }`}
+                    >
+                      <Sparkles size={11} />
+                      <span>
+                        Turn Animation: {currentPopupBanner.pageTurnAnimation !== false ? "Active" : "Inactive"}
+                      </span>
+                    </span>
+                  </div>
+
+                  <div className="grid gap-3.5 sm:grid-cols-2 lg:grid-cols-3">
+                    {/* 1. 3D Page Turn Animation Active / Inactive Toggle */}
+                    <div className="rounded-xl border border-slate-200 bg-white p-3.5 flex items-center justify-between gap-3 shadow-2xs">
+                      <div className="min-w-0">
+                        <span className="text-xs font-bold text-[#102a4c] block">
+                          Page Turn Animation
+                        </span>
+                        <span className="text-[10px] text-slate-500 leading-snug block mt-0.5">
+                          {currentPopupBanner.pageTurnAnimation !== false
+                            ? "Active — 3D book page-flip effect when changing images."
+                            : "Inactive — Simple switch with no page-turn animation."}
+                        </span>
+                      </div>
+                      <button
+                        type="button"
+                        role="switch"
+                        aria-checked={currentPopupBanner.pageTurnAnimation !== false}
+                        onClick={() =>
+                          updatePopupBannerField("pageTurnAnimation", currentPopupBanner.pageTurnAnimation === false)
+                        }
+                        className={`relative inline-flex h-6 w-11 shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors duration-200 ease-in-out focus:outline-none ${
+                          currentPopupBanner.pageTurnAnimation !== false ? "bg-emerald-600" : "bg-slate-300"
+                        }`}
+                        title="Toggle Page Turn Animation Active / Inactive"
+                      >
+                        <span
+                          className={`pointer-events-none inline-block h-5 w-5 transform rounded-full bg-white shadow-md ring-0 transition duration-200 ease-in-out ${
+                            currentPopupBanner.pageTurnAnimation !== false ? "translate-x-5" : "translate-x-0"
+                          }`}
+                        />
+                      </button>
+                    </div>
+
+                    {/* 2. Auto Turn Pages Toggle */}
+                    <div className="rounded-xl border border-slate-200 bg-white p-3.5 flex items-center justify-between gap-3 shadow-2xs">
+                      <div className="min-w-0">
+                        <span className="text-xs font-bold text-[#102a4c] block">
+                          Auto Turn Pages
+                        </span>
+                        <span className="text-[10px] text-slate-500 leading-snug block mt-0.5">
+                          {currentPopupBanner.pageTurnEnabled !== false
+                            ? "Automatically turns to next image on timer."
+                            : "Paused — Visitors turn pages manually with arrows."}
+                        </span>
+                      </div>
+                      <button
+                        type="button"
+                        role="switch"
+                        aria-checked={currentPopupBanner.pageTurnEnabled !== false}
+                        onClick={() =>
+                          updatePopupBannerField("pageTurnEnabled", currentPopupBanner.pageTurnEnabled === false)
+                        }
+                        className={`relative inline-flex h-6 w-11 shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors duration-200 ease-in-out focus:outline-none ${
+                          currentPopupBanner.pageTurnEnabled !== false ? "bg-[#1a5d9c]" : "bg-slate-300"
+                        }`}
+                        title="Toggle Auto Page Turning ON / OFF"
+                      >
+                        <span
+                          className={`pointer-events-none inline-block h-5 w-5 transform rounded-full bg-white shadow-md ring-0 transition duration-200 ease-in-out ${
+                            currentPopupBanner.pageTurnEnabled !== false ? "translate-x-5" : "translate-x-0"
+                          }`}
+                        />
+                      </button>
+                    </div>
+
+                    {/* 3. Turn Page After X Seconds */}
+                    <div
+                      className={`rounded-xl border border-slate-200 bg-white p-3.5 space-y-2 shadow-2xs sm:col-span-2 lg:col-span-1 transition-opacity ${
+                        currentPopupBanner.pageTurnEnabled === false ? "opacity-55" : ""
+                      }`}
+                    >
+                      <label className="text-xs font-bold text-[#102a4c] flex items-center justify-between gap-2">
+                        <span className="flex items-center gap-1.5">
+                          <Clock size={13} className="text-[#1a5d9c]" /> Turn Page After
+                        </span>
+                        <span className="text-[11px] font-extrabold text-[#1a5d9c]">
+                          {currentPopupBanner.pageTurnIntervalSeconds ?? 4}s
+                        </span>
+                      </label>
+
+                      <div className="flex items-center gap-2">
+                        <input
+                          type="number"
+                          min={1}
+                          max={60}
+                          disabled={currentPopupBanner.pageTurnEnabled === false}
+                          value={currentPopupBanner.pageTurnIntervalSeconds ?? 4}
+                          onChange={(e) => {
+                            const val = parseInt(e.target.value, 10);
+                            updatePopupBannerField(
+                              "pageTurnIntervalSeconds",
+                              Number.isFinite(val) ? Math.min(60, Math.max(1, val)) : 4,
+                            );
+                          }}
+                          className="w-20 rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-1.5 text-xs font-bold text-slate-800 outline-none focus:border-[#1a5d9c] disabled:cursor-not-allowed"
+                        />
+                        <span className="text-[11px] font-semibold text-slate-500">Seconds</span>
+                      </div>
+
+                      <div className="flex flex-wrap items-center gap-1 pt-0.5">
+                        {[2, 3, 4, 5, 8, 10].map((sec) => {
+                          const isCurrent = (currentPopupBanner.pageTurnIntervalSeconds ?? 4) === sec;
+                          return (
+                            <button
+                              key={sec}
+                              type="button"
+                              disabled={currentPopupBanner.pageTurnEnabled === false}
+                              onClick={() => updatePopupBannerField("pageTurnIntervalSeconds", sec)}
+                              className={`px-2 py-0.5 rounded-md text-[10px] font-bold transition cursor-pointer disabled:cursor-not-allowed ${
+                                isCurrent
+                                  ? "bg-[#1a5d9c] text-white shadow-2xs"
+                                  : "bg-slate-100 text-slate-600 hover:bg-slate-200"
+                              }`}
+                            >
+                              {sec}s
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </div>
+                  </div>
+
+                  {popupBannerImages.length <= 1 && (
+                    <div className="rounded-xl border border-blue-200/70 bg-white/80 px-3.5 py-2.5 text-[11px] font-medium text-slate-600 flex items-center gap-2">
+                      <BookOpen size={14} className="text-[#1a5d9c] shrink-0" />
+                      <span>
+                        Tip: Add <strong>2 or more images</strong> above to preview and display the multi-page turn effect on the website.
+                      </span>
+                    </div>
+                  )}
                 </div>
 
                 {/* POP-UP BANNER STYLE CONCEPT SELECTOR */}
@@ -1977,11 +2327,11 @@ export function HomeLayoutEditorModal({
                       <i className="bi bi-palette-fill text-[#1a5d9c] text-sm" /> Choose Pop-Up Design Style Concept
                     </label>
                     <span className="text-[10px] font-bold text-[#1a5d9c] bg-blue-100 px-2.5 py-0.5 rounded-full border border-blue-200">
-                      5 Design Styles Available (Default + 4 Concepts)
+                      6 Design Styles Available (Default + 5 Concepts)
                     </span>
                   </div>
 
-                  <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3">
+                  <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
                     {[
                       {
                         id: "card",
@@ -2023,6 +2373,14 @@ export function HomeLayoutEditorModal({
                         badgeBg: "bg-amber-500/20 text-amber-800 border-amber-400 font-black",
                         icon: "bi-trophy-fill"
                       },
+                      {
+                        id: "flipbook",
+                        title: "Concept 5",
+                        subtitle: "Book Flipbook (Left-Spine Turn)",
+                        desc: "White-framed book with left turning spine line, 3D page flip & bottom scrubber.",
+                        badgeBg: "bg-indigo-900 text-indigo-100 border-indigo-500/60 font-black",
+                        icon: "bi-book-half"
+                      },
                     ].map((styleOption) => {
                       const currentStyle = datasource?.home?.[0]?.identity?.popupBanner?.bannerStyle ?? datasource?.popupBanner?.bannerStyle ?? "concept1";
                       const isSelected = currentStyle === styleOption.id;
@@ -2062,15 +2420,22 @@ export function HomeLayoutEditorModal({
 
               </div>
 
-              {/* Cloudinary Gallery Modal Integration */}
+              {/* Cloudinary Gallery Modal Integration (Images Only + Multi-Select) */}
               <CloudinaryGalleryModal
-                isOpen={isGalleryOpen}
-                onClose={() => setIsGalleryOpen(false)}
-                onSelectImage={(url) => {
-                  updatePopupBannerField("imageUrl", url);
-                  setIsGalleryOpen(false);
+                isOpen={isPopupGalleryOpen}
+                onClose={() => setIsPopupGalleryOpen(false)}
+                fileTypeFilter="image"
+                multiSelect
+                existingUrls={popupBannerImages}
+                onSelectImages={(urls) => {
+                  appendPopupBannerImages(urls);
+                  setIsPopupGalleryOpen(false);
                 }}
-                title="Choose Pop-Up Announcement Image from Gallery"
+                onSelectImage={(url) => {
+                  appendPopupBannerImages([url]);
+                  setIsPopupGalleryOpen(false);
+                }}
+                title="Select Pop-Up Banner Images (Images Only)"
               />
             </div>
           )}
@@ -4032,16 +4397,41 @@ export function HomeLayoutEditorModal({
       {/* LIVE POPUP PREVIEW OVERLAY (shows exactly how it will appear on the live site after applying) */}
       <AnimatePresence>
         {showLivePopUpPreview && (
-          <div className="fixed inset-0 z-[1000] flex flex-col items-center justify-center p-4 bg-slate-950/90 backdrop-blur-md">
+          <div className="fixed inset-0 z-[1000] flex flex-col items-center p-3 sm:p-5 gap-3 bg-slate-950/90 backdrop-blur-md overflow-y-auto">
             {/* Top Toolbar notification */}
-            <div className="absolute top-4 left-1/2 -translate-x-1/2 z-[1010] bg-slate-900 border border-blue-400/40 text-white px-5 py-2.5 rounded-full shadow-2xl flex items-center gap-3">
+            <div className="relative z-[1010] shrink-0 bg-slate-900 border border-blue-400/40 text-white px-3.5 sm:px-5 py-2 rounded-full shadow-2xl flex flex-wrap items-center justify-center gap-2.5 sm:gap-3">
               <span className="flex h-2.5 w-2.5 relative">
                 <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-emerald-400 opacity-75"></span>
                 <span className="relative inline-flex rounded-full h-2.5 w-2.5 bg-emerald-500"></span>
               </span>
-              <span className="text-xs font-extrabold text-blue-100">
-                LIVE SITE PREVIEW MODE (How popup appears after apply)
+              <span className="text-[11px] sm:text-xs font-extrabold text-blue-100">
+                LIVE PREVIEW ({popupResolvedImages.length} {popupResolvedImages.length === 1 ? "Page" : "Pages"} • Page Turn {currentPopupBanner.pageTurnAnimation !== false ? "Active" : "Inactive"})
               </span>
+
+              {/* Screen Size Switcher */}
+              <div className="inline-flex items-center rounded-full bg-slate-800 p-0.5 border border-slate-700">
+                <button
+                  type="button"
+                  onClick={() => setPreviewViewport("desktop")}
+                  className={`inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-[11px] font-bold transition cursor-pointer ${
+                    previewViewport === "desktop" ? "bg-[#1a5d9c] text-white shadow-xs" : "text-slate-300 hover:text-white"
+                  }`}
+                >
+                  <Monitor size={12} />
+                  <span>Desktop</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setPreviewViewport("mobile")}
+                  className={`inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-[11px] font-bold transition cursor-pointer ${
+                    previewViewport === "mobile" ? "bg-[#1a5d9c] text-white shadow-xs" : "text-slate-300 hover:text-white"
+                  }`}
+                >
+                  <Smartphone size={12} />
+                  <span>Mobile</span>
+                </button>
+              </div>
+
               <button
                 type="button"
                 onClick={() => setShowLivePopUpPreview(false)}
@@ -4060,154 +4450,27 @@ export function HomeLayoutEditorModal({
             ) : null}
 
             {/* Live Popup Banner Preview Component using exact popup code */}
-            <div className="relative z-[1005] w-full max-w-5xl flex items-center justify-center my-auto">
-              {/* Concept 1 */}
-              {(currentPopupBanner.bannerStyle === "concept1" || !currentPopupBanner.bannerStyle) && (
-                <div className="relative w-[92vw] sm:w-[88vw] max-w-5xl h-[88vh] md:h-[80vh] max-h-[92vh] bg-[#070e24]/95 text-white rounded-2xl sm:rounded-3xl p-4 sm:p-6 md:p-8 border-2 border-blue-400/80 shadow-[0_0_45px_rgba(59,130,246,0.5),inset_0_0_20px_rgba(59,130,246,0.25)] backdrop-blur-xl flex flex-col md:flex-row items-stretch gap-4 sm:gap-6 overflow-y-auto md:overflow-hidden">
-                  <button
-                    type="button"
-                    onClick={() => setShowLivePopUpPreview(false)}
-                    className="absolute top-3 right-3 sm:top-4 sm:right-4 z-30 size-8 sm:size-9 rounded-full bg-white/15 hover:bg-white/25 text-white flex items-center justify-center transition border border-white/20"
-                  >
-                    <i className="bi bi-x-lg text-xs" />
-                  </button>
-                  <div className="w-full md:w-1/2 h-[42vh] sm:h-[48vh] md:h-full shrink-0 rounded-xl sm:rounded-2xl overflow-hidden bg-slate-950/80 border border-blue-400/30 flex items-center justify-center p-2">
-                    {popupImage ? (
-                      <img
-                        src={popupImage}
-                        alt="Preview"
-                        className="w-full h-full object-contain drop-shadow-xl"
-                      />
-                    ) : (
-                      <span className="text-xs text-slate-400">No Pop-Up image set</span>
-                    )}
-                  </div>
-                  <div className="w-full md:w-1/2 flex flex-col justify-center space-y-3 sm:space-y-4 px-1 py-1 md:py-0 overflow-y-auto md:overflow-visible shrink-0 md:shrink">
-                    <span className="text-[10px] sm:text-xs font-black tracking-[0.25em] text-blue-400">ENQUIRY</span>
-                    <h2 className="text-xl sm:text-2xl md:text-3xl font-black text-white leading-tight font-[var(--font-display)]">{currentPopupBanner.title || "Enquiry"}</h2>
-                    <div className="w-12 sm:w-14 h-1.5 bg-amber-400 rounded-full" />
-                    <p className="text-xs sm:text-sm text-blue-200/90 font-medium">{currentPopupBanner.subtitle || "Indian Public School, Sambalpur"}</p>
-                    <button className="bg-amber-400 text-slate-950 font-black text-xs sm:text-sm px-6 py-3 rounded-full shadow-lg">{currentPopupBanner.enquiryButtonText || "Enquire Now"}</button>
-                  </div>
-                </div>
-              )}
-
-              {/* Concept 2 */}
-              {currentPopupBanner.bannerStyle === "concept2" && (
-                <div className="relative w-[92vw] sm:w-[88vw] max-w-5xl h-[88vh] md:h-[80vh] max-h-[92vh] bg-[#051326] text-white rounded-2xl sm:rounded-3xl border border-blue-400/30 shadow-2xl overflow-y-auto md:overflow-hidden flex flex-col md:flex-row items-stretch">
-                  <div className="w-full md:w-1/2 h-[42vh] sm:h-[48vh] md:h-full bg-slate-950 flex items-center justify-center p-3 shrink-0 border-b md:border-b-0 md:border-r border-blue-900/50">
-                    {popupImage ? (
-                      <img
-                        src={popupImage}
-                        alt="Preview"
-                        className="w-full h-full object-contain"
-                      />
-                    ) : (
-                      <span className="text-xs text-slate-400">No Pop-Up image set</span>
-                    )}
-                  </div>
-                  <div className="w-full md:w-1/2 p-5 sm:p-8 bg-[#07162c] flex flex-col justify-center items-center text-center space-y-4 overflow-y-auto flex-1">
-                    <div className="space-y-1 max-w-sm sm:max-w-md mx-auto">
-                      <h2 className="text-xl sm:text-2xl md:text-3xl font-black text-white leading-tight font-[var(--font-display)]">{currentPopupBanner.title || "Enquiry"}</h2>
-                      <div className="w-12 h-1 bg-blue-500/80 rounded-full mx-auto my-1" />
-                      {currentPopupBanner.subtitle && <p className="text-xs sm:text-sm text-blue-200/90 font-medium">{currentPopupBanner.subtitle}</p>}
-                    </div>
-                    <div className="w-full max-w-sm sm:max-w-md mx-auto text-left space-y-2.5 [&_form>div:first-child]:grid-cols-1 [&_form>div:first-child]:gap-3 [&_label]:text-blue-100 [&_label]:font-bold [&_label]:text-xs [&_input]:bg-white [&_input]:border-slate-300 [&_input]:text-slate-900 [&_input]:placeholder:text-slate-400 [&_input]:rounded-lg [&_input]:font-medium [&_input]:h-10 [&_textarea]:bg-white [&_textarea]:border-slate-300 [&_textarea]:text-slate-900 [&_textarea]:rounded-lg [&_button[role=combobox]]:bg-white [&_button[role=combobox]]:text-slate-900 [&_button[role=combobox]]:h-10 [&_button[role=combobox]]:rounded-lg">
-                      <AdmissionEnquiryForm onClose={() => setShowLivePopUpPreview(false)} />
-                      <p className="text-[11px] text-blue-200/70 text-center pt-1 font-medium">* Privacy: We respect your details & data privacy.</p>
-                    </div>
-                  </div>
-                </div>
-              )}
-
-              {/* Concept 3 */}
-              {currentPopupBanner.bannerStyle === "concept3" && (
-                <div className="relative w-[92vw] sm:w-[88vw] max-w-5xl h-[90vh] md:h-[80vh] max-h-[92vh] bg-[#06142a] text-white rounded-2xl sm:rounded-3xl border border-blue-400/40 shadow-2xl overflow-y-auto md:overflow-hidden flex flex-col md:flex-row items-stretch">
-                  <button onClick={() => setShowLivePopUpPreview(false)} className="absolute top-3 right-3 sm:top-4 sm:right-4 z-30 size-8 sm:size-9 rounded-full bg-slate-900 text-white flex items-center justify-center border border-white/20"><i className="bi bi-x-lg text-xs" /></button>
-                  <div className="w-full md:w-1/2 h-[32vh] sm:h-[40vh] md:h-full bg-slate-950 flex items-center justify-center p-2 overflow-hidden border-b md:border-b-0 md:border-r border-blue-900/50 shrink-0">
-                    {popupImage ? (
-                      <img
-                        src={popupImage}
-                        alt="Preview"
-                        className="w-full h-full object-contain"
-                      />
-                    ) : (
-                      <span className="text-xs text-slate-400">No Pop-Up image set</span>
-                    )}
-                  </div>
-                  <div className="w-full md:w-1/2 p-4 sm:p-6 md:p-8 bg-[#091b38] flex flex-col justify-start md:justify-center overflow-y-auto flex-1 h-auto md:h-full pb-6">
-                    <h2 className="text-lg sm:text-xl md:text-2xl font-black text-white leading-tight">{currentPopupBanner.title || "Enquiry"}</h2>
-                    <p className="text-[11px] sm:text-xs text-blue-200/90 pb-3">{currentPopupBanner.subtitle || "Indian Public School, Sambalpur"}</p>
-                    <div className="bg-[#0b1b36] p-4 sm:p-5 rounded-2xl border border-blue-400/30 shadow-2xl text-white space-y-2.5 sm:space-y-3 [&_label]:text-amber-300 [&_label]:font-extrabold [&_label]:text-xs [&_label]:tracking-wide [&_input]:bg-[#040b1a] [&_input]:border-blue-400/40 [&_input]:text-white [&_input]:placeholder:text-blue-300/40 [&_input]:rounded-xl [&_input]:focus:border-amber-400 [&_input]:focus:ring-2 [&_input]:focus:ring-amber-400/20 [&_textarea]:bg-[#040b1a] [&_textarea]:border-blue-400/40 [&_textarea]:text-white [&_textarea]:placeholder:text-blue-300/40 [&_textarea]:rounded-xl [&_button[role=combobox]]:bg-[#040b1a] [&_button[role=combobox]]:border-blue-400/40 [&_button[role=combobox]]:text-white [&_button[type=submit]]:bg-gradient-to-r [&_button[type=submit]]:from-amber-400 [&_button[type=submit]]:via-yellow-400 [&_button[type=submit]]:to-amber-500 [&_button[type=submit]]:text-slate-950 [&_button[type=submit]]:font-black [&_button[type=submit]]:shadow-lg [&_button[type=submit]]:shadow-amber-500/25 [&_button[type=submit]]:border-0 [&_button[type=submit]]:rounded-xl">
-                      <AdmissionEnquiryForm onSuccess={() => setShowLivePopUpPreview(false)} onClose={() => setShowLivePopUpPreview(false)} />
-                    </div>
-                  </div>
-                </div>
-              )}
-
-              {/* Concept 4 */}
-              {currentPopupBanner.bannerStyle === "concept4" && (
-                <div className="relative w-[92vw] sm:w-[88vw] max-w-5xl h-[88vh] md:h-[80vh] max-h-[92vh] bg-gradient-to-br from-[#060c22] via-[#091536] to-[#040817] text-white rounded-2xl sm:rounded-[32px] p-4 sm:p-6 md:p-9 border-2 border-amber-400/80 shadow-[0_0_55px_rgba(251,191,36,0.4)] backdrop-blur-2xl flex flex-col md:flex-row items-stretch gap-4 sm:gap-8 overflow-y-auto md:overflow-hidden">
-                  <button onClick={() => setShowLivePopUpPreview(false)} className="absolute top-3 right-3 sm:top-4 sm:right-4 z-30 size-9 sm:size-10 rounded-full bg-amber-500/20 text-amber-300 border border-amber-400 flex items-center justify-center"><i className="bi bi-x-lg text-xs sm:text-sm" /></button>
-                  <div className="w-full md:w-1/2 h-[42vh] sm:h-[48vh] md:h-full rounded-xl sm:rounded-2xl border-2 border-amber-400/40 bg-slate-950 overflow-hidden flex items-center justify-center p-2 shadow-2xl shrink-0">
-                    {popupImage ? (
-                      <img
-                        src={popupImage}
-                        alt="Preview"
-                        className="w-full h-full object-contain"
-                      />
-                    ) : (
-                      <span className="text-xs text-slate-400">No Pop-Up image set</span>
-                    )}
-                  </div>
-                  <div className="w-full md:w-1/2 flex flex-col justify-center space-y-3 sm:space-y-4 px-1 py-1 md:py-0 overflow-y-auto md:overflow-visible shrink-0 md:shrink">
-                    <div className="flex items-center gap-2 sm:gap-3">
-                      <i className="bi bi-trophy-fill text-amber-400 text-2xl sm:text-3xl drop-shadow-[0_0_12px_rgba(251,191,36,0.8)]" />
-                      <span className="text-[10px] sm:text-xs font-black uppercase tracking-[0.25em] text-amber-300">ENQUIRY</span>
-                    </div>
-                    <h2 className="text-xl sm:text-2xl md:text-3xl font-black text-white leading-tight font-[var(--font-display)]">{currentPopupBanner.title || "Enquiry"}</h2>
-                    <div className="w-14 sm:w-16 h-1.5 bg-gradient-to-r from-amber-400 to-yellow-500 rounded-full" />
-                    <p className="text-xs sm:text-sm font-semibold text-amber-100/80">{currentPopupBanner.subtitle || "Build Your Child's Brighter Future"}</p>
-                    <button className="bg-gradient-to-r from-amber-400 via-yellow-400 to-amber-500 text-slate-950 font-black text-xs sm:text-sm px-6 py-3 rounded-full shadow-lg shadow-amber-500/30">{currentPopupBanner.enquiryButtonText || "Enquire Now"}</button>
-                  </div>
-                </div>
-              )}
-
-              {/* Default Classic Poster Card (card, full-bleed, side-by-side) */}
-              {(currentPopupBanner.bannerStyle === "card" || currentPopupBanner.bannerStyle === "full-bleed" || currentPopupBanner.bannerStyle === "side-by-side") && (
-                <div className="relative w-[92vw] sm:w-[88vw] max-w-5xl h-[88vh] md:h-[80vh] max-h-[90vh] bg-slate-950 text-white rounded-2xl sm:rounded-3xl border border-white/20 shadow-2xl flex flex-col justify-between overflow-hidden">
-                  <div className="w-full flex-1 min-h-0 bg-slate-950 flex items-center justify-center p-2 sm:p-3 overflow-hidden">
-                    {popupImage ? (
-                      <img
-                        src={popupImage}
-                        alt="Preview"
-                        className="w-full h-full object-contain"
-                      />
-                    ) : (
-                      <span className="text-xs text-slate-400">No Pop-Up image set</span>
-                    )}
-                  </div>
-                  <div className="shrink-0 bg-slate-900/95 border-t border-slate-800 px-3.5 py-2.5 sm:px-5 sm:py-3.5 flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-2.5 sm:gap-3">
-                    <div>
-                      <h2 className="text-xs sm:text-sm font-extrabold text-white">{currentPopupBanner.title || "Enquiry"}</h2>
-                      <p className="text-[10px] sm:text-[11px] font-bold text-amber-400">{currentPopupBanner.subtitle || "Indian Public School, Sambalpur"}</p>
-                    </div>
-                    <div className="flex items-center gap-2">
-                      <button className="bg-blue-600 text-white font-extrabold text-xs px-4 py-2 rounded-full">{currentPopupBanner.enquiryButtonText || "Enquire Now"}</button>
-                      <button onClick={() => setShowLivePopUpPreview(false)} className="bg-slate-800 hover:bg-slate-700 text-slate-200 font-extrabold text-xs px-3.5 py-2 rounded-full border border-slate-700">{currentPopupBanner.closeButtonText || "Close"}</button>
-                    </div>
-                  </div>
-                </div>
-              )}
+            <div className="relative z-[1005] w-full flex-1 flex items-center justify-center my-auto">
+              <PopupBannerCard
+                config={{
+                  ...currentPopupBanner,
+                  bannerStyle: currentPopupBanner.bannerStyle || "concept1",
+                  imageFit: currentPopupBanner.imageFit || "contain",
+                }}
+                images={popupResolvedImages}
+                forceStacked={previewViewport === "mobile"}
+                animated={false}
+                onClose={() => setShowLivePopUpPreview(false)}
+                onEnquiry={() => setShowLivePopUpPreview(false)}
+              />
             </div>
           </div>
         )}
       </AnimatePresence>
 
       <CloudinaryGalleryModal
-        isOpen={isGalleryOpen || Boolean(galleryPickerTarget) || Boolean(galleryPickerCallback)}
+        isOpen={Boolean(galleryPickerTarget) || Boolean(galleryPickerCallback)}
         onClose={() => {
-          setIsGalleryOpen(false);
           setGalleryPickerTarget(null);
           setGalleryPickerCallback(null);
         }}
@@ -4244,7 +4507,6 @@ export function HomeLayoutEditorModal({
               updatePopupBannerField("imageUrl", url);
             }
           }
-          setIsGalleryOpen(false);
           setGalleryPickerTarget(null);
         }}
         title={
