@@ -28,7 +28,16 @@ import { PdfCanvasThumbnail } from "@/components/ui/PdfCanvasThumbnail";
 import { isPdfFile, isWordFile, isExcelFile, getCloudinaryInlineViewerUrl } from "@/lib/file-preview";
 import { SmartFileThumbnail } from "@/components/ui/SmartFileThumbnail";
 import { FileUploadProgressLoader, FileUploadStatus } from "@/components/ui/FileUploadProgressLoader";
-import { toCleanRelativeAssetPath, getAssetUrl, formatHref, formatPhoneNumber, handlePhoneKeyDown, isPhoneField } from "@/lib/utils";
+import {
+  toCleanRelativeAssetPath,
+  getAssetUrl,
+  formatHref,
+  formatPhoneNumber,
+  handlePhoneKeyDown,
+  isPhoneField,
+  isImageFileCandidate,
+  validateMultiImageSelection,
+} from "@/lib/utils";
 import {
   FIXED_SITE_PAGES,
   HOME_SECTION_PAGES,
@@ -179,7 +188,27 @@ export function RecordDialog({
     if (!files || files.length === 0) return;
     setUploadError("");
     const isMulti = field === "fileUrl" || field === "document" || Array.isArray(values[field]);
-    const newItems = files.map((file) => ({
+    let selectedFiles = files;
+
+    const imageFiles = files.filter(isImageFileCandidate);
+    if (isMulti && imageFiles.length > 0 && imageFiles.length === files.length) {
+      const existingPendingImages = (pendingFiles[field] || []).filter((p) =>
+        isImageFileCandidate(p.file),
+      );
+      const { validFiles, error } = validateMultiImageSelection(imageFiles, {
+        existingCount: existingPendingImages.length,
+        existingBytes: existingPendingImages.reduce((sum, p) => sum + (p.file.size || 0), 0),
+        contextLabel: titleCase(field),
+      });
+      if (validFiles.length === 0) {
+        setUploadError(error || "Invalid image selection.");
+        return;
+      }
+      if (error) setUploadError(error);
+      selectedFiles = validFiles;
+    }
+
+    const newItems = selectedFiles.map((file) => ({
       file,
       previewUrl: file.type.startsWith("image/") ? URL.createObjectURL(file) : "",
     }));

@@ -5,6 +5,8 @@ import {
   Plus,
   ArrowUp,
   ArrowDown,
+  ArrowLeft,
+  ArrowRight,
   Trash2,
   UploadCloud,
   Image as ImageIcon,
@@ -16,8 +18,9 @@ import {
   Lock,
   ChevronDown,
 } from "lucide-react";
-import { getAssetUrl, formatHref } from "@/lib/utils";
+import { getAssetUrl, formatHref, validateMultiImageSelection } from "@/lib/utils";
 import { CardIconPreview } from "./HomeQuickCardsTab";
+import { CloudinaryGalleryModal } from "@/components/admin/CloudinaryGalleryModal";
 
 interface HomeSectionsTabProps {
   activeTab: string;
@@ -53,6 +56,10 @@ export function HomeSectionsTab({
   allSectionPages = [],
 }: HomeSectionsTabProps) {
   const [uploadingCard, setUploadingCard] = useState<string | null>(null);
+  const [isSec7GalleryOpen, setIsSec7GalleryOpen] = useState<boolean>(false);
+  const [sec7ReplaceIdx, setSec7ReplaceIdx] = useState<number | null>(null);
+  const [sec7Uploading, setSec7Uploading] = useState<boolean>(false);
+  const [sec7UploadError, setSec7UploadError] = useState<string>("");
 
   const { webMenuGroups, allMenuUrls } = useMemo(() => {
     const rawMenu = allMenuItems || [];
@@ -1252,179 +1259,369 @@ export function HomeSectionsTab({
               </div>
             </div>
 
-            {/* Section 7 Images Grid Editor */}
-            <div className="rounded-2xl border border-slate-200 bg-white p-5 space-y-4">
-              <div className="flex items-center justify-between flex-wrap gap-3 pb-3 border-b border-slate-100">
-                <div>
-                  <h4 className="text-xs font-bold text-[#102a4c]">Student Life Showcase Photos</h4>
-                  <p className="text-[11px] text-slate-500">Upload multiple photos to display in the Student Life section masonry grid.</p>
-                </div>
+            {/* Section 7 Images Grid Editor (Matches Pop-Up Banner) */}
+            {(() => {
+              const sec7Images = cardsList
+                .map((c) => (typeof c?.fileUrl === "string" ? c.fileUrl.trim() : ""))
+                .filter(Boolean);
 
-                <div className="flex items-center gap-2">
-                  {onOpenGalleryPicker && (
-                    <button
-                      type="button"
-                      onClick={() => {
-                        onOpenGalleryPicker((url) => {
-                          const currentCards = [...(homeObj["section-7"]?.[0]?.cardItem || [])];
-                          const autoTitle = "Gallery Photo";
-                          currentCards.push({ title: autoTitle, fileUrl: url });
-                          const sec7 = [...(homeObj["section-7"] || [{}])];
-                          sec7[0] = { ...sec7[0], cardItem: currentCards };
-                          updateHome((prev) => ({ ...prev, "section-7": sec7 }));
-                        }, "Select Photo for Student Life from Gallery");
-                      }}
-                      className="flex cursor-pointer items-center justify-center gap-1.5 rounded-xl border border-amber-300 bg-amber-50 px-3.5 py-2 text-xs font-bold text-amber-800 hover:bg-amber-100 transition shadow-2xs"
-                    >
-                      <ImageIcon size={15} className="text-amber-600" /> Choose from Gallery
-                    </button>
-                  )}
+              const appendSec7Images = (urlsToAdd: string[], titlesByUrl?: Record<string, string>) => {
+                const currentCards = [...(homeObj["section-7"]?.[0]?.cardItem || [])];
+                const existingSet = new Set(
+                  currentCards
+                    .map((c: any) => (typeof c?.fileUrl === "string" ? c.fileUrl.trim() : ""))
+                    .filter(Boolean),
+                );
+                let changed = false;
+                urlsToAdd.forEach((raw) => {
+                  const clean = typeof raw === "string" ? raw.trim() : "";
+                  if (clean && !existingSet.has(clean)) {
+                    existingSet.add(clean);
+                    currentCards.push({
+                      title: titlesByUrl?.[clean] || "Gallery Photo",
+                      fileUrl: clean,
+                    });
+                    changed = true;
+                  }
+                });
+                if (!changed) return;
+                const sec7 = [...(homeObj["section-7"] || [{}])];
+                sec7[0] = { ...sec7[0], cardItem: currentCards };
+                updateHome((prev) => ({ ...prev, "section-7": sec7 }));
+              };
 
-                  <label className="flex cursor-pointer items-center justify-center gap-2 rounded-xl bg-[#1a5d9c] px-4 py-2 text-xs font-bold text-white hover:bg-[#124272] transition-colors shadow-sm">
-                    <Plus size={16} /> Add Image(s)
-                    <input
-                      type="file"
-                      accept="image/*"
-                      multiple
-                      onChange={async (e) => {
-                        const files = Array.from(e.target.files || []);
-                        if (files.length === 0) return;
-                        const currentCards = [...(homeObj["section-7"]?.[0]?.cardItem || [])];
-                        for (const file of files) {
-                          const url = await uploadImage(file);
-                          if (url) {
-                            const autoTitle = file.name
-                              .replace(/\.[^/.]+$/, "")
-                              .replace(/[-_]/g, " ")
-                              .trim();
-                            currentCards.push({ title: autoTitle, fileUrl: url });
-                          }
-                        }
-                        const sec7 = [...(homeObj["section-7"] || [{}])];
-                        sec7[0] = { ...sec7[0], cardItem: currentCards };
-                        updateHome((prev) => ({ ...prev, "section-7": sec7 }));
-                        e.target.value = "";
-                      }}
-                      className="hidden"
-                    />
-                  </label>
-                </div>
-              </div>
+              const moveSec7Card = (fromIdx: number, toIdx: number) => {
+                const currentCards = [...(homeObj["section-7"]?.[0]?.cardItem || [])];
+                if (toIdx < 0 || toIdx >= currentCards.length || fromIdx === toIdx) return;
+                const [moved] = currentCards.splice(fromIdx, 1);
+                currentCards.splice(toIdx, 0, moved);
+                const sec7 = [...(homeObj["section-7"] || [{}])];
+                sec7[0] = { ...sec7[0], cardItem: currentCards };
+                updateHome((prev) => ({ ...prev, "section-7": sec7 }));
+              };
 
-              {cardsList.length === 0 ? (
-                <div className="flex flex-col items-center justify-center py-10 border-2 border-dashed border-slate-200 rounded-2xl bg-slate-50/50 text-center">
-                  <ImageIcon className="h-10 w-10 text-slate-300 mb-2" />
-                  <p className="text-xs font-bold text-slate-600">No Student Life images added yet</p>
-                  <p className="text-[11px] text-slate-400 mt-1 max-w-xs">Click &quot;Add Image(s)&quot; above to upload photos for this section.</p>
-                </div>
-              ) : (
-                <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-                  {cardsList.map((card, cardIdx) => (
-                    <div
-                      key={`sec7-card-${cardIdx}`}
-                      className="group relative flex flex-col justify-between overflow-hidden rounded-2xl border border-slate-200 bg-slate-50/50 p-3 hover:border-slate-300 transition-all shadow-xs"
-                    >
-                      <div className="space-y-3">
-                        <div className="relative h-40 w-full overflow-hidden rounded-xl border border-slate-200 bg-slate-900">
-                          {card.fileUrl ? (
-                            /* eslint-disable-next-line @next/next/no-img-element */
-                            <img
-                              src={getAssetUrl(card.fileUrl)}
-                              alt={card.title || card.heading || `Student Life ${cardIdx + 1}`}
-                              onError={(e) => {
-                                e.currentTarget.onerror = null;
-                                e.currentTarget.src = "/assets/Settings/Home/hero-campus.png";
-                              }}
-                              className="h-full w-full object-cover group-hover:scale-105 transition-transform duration-500"
-                            />
-                          ) : (
-                            <div className="flex h-full w-full items-center justify-center text-xs text-slate-400">
-                              No image
-                            </div>
-                          )}
-                          <span className="absolute top-2 left-2 rounded-lg bg-black/60 backdrop-blur-md px-2 py-0.5 text-[10px] font-bold text-white">
-                            #{cardIdx + 1}
+              const removeSec7Card = (indexToRemove: number) => {
+                const currentCards = homeObj["section-7"]?.[0]?.cardItem || [];
+                const sec7 = [...(homeObj["section-7"] || [{}])];
+                sec7[0] = {
+                  ...sec7[0],
+                  cardItem: currentCards.filter((_: any, idx: number) => idx !== indexToRemove),
+                };
+                updateHome((prev) => ({ ...prev, "section-7": sec7 }));
+              };
+
+              const replaceSec7CardImage = (idx: number, url: string) => {
+                const clean = url?.trim() || "";
+                if (!clean) return;
+                const sec7 = [...(homeObj["section-7"] || [{}])];
+                const cards = [...(sec7[0].cardItem || [])];
+                if (!cards[idx]) return;
+                cards[idx] = { ...cards[idx], fileUrl: clean };
+                sec7[0] = { ...sec7[0], cardItem: cards };
+                updateHome((prev) => ({ ...prev, "section-7": sec7 }));
+              };
+
+              return (
+                <>
+                  <div className="rounded-2xl border border-slate-200 bg-white p-5 space-y-4">
+                    <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 pb-3 border-b border-slate-100">
+                      <div>
+                        <label className="text-xs font-bold text-[#102a4c] flex items-center gap-2">
+                          <ImageIcon size={15} className="text-[#1a5d9c]" />
+                          <span>Student Life Showcase Photos (Multiple Photos)</span>
+                          <span className="rounded-full bg-blue-100 border border-blue-200 px-2.5 py-0.5 text-[10px] font-extrabold text-[#1a5d9c]">
+                            {cardsList.length} {cardsList.length === 1 ? "Photo" : "Photos"}
                           </span>
-                        </div>
-
-                        <input
-                          type="text"
-                          placeholder="Image Caption / Title"
-                          value={card.title || card.heading || ""}
-                          onChange={(e) => {
-                            const sec7 = [...(homeObj["section-7"] || [{}])];
-                            const cards = [...(sec7[0].cardItem || [])];
-                            cards[cardIdx] = { ...cards[cardIdx], title: e.target.value };
-                            sec7[0] = { ...sec7[0], cardItem: cards };
-                            updateHome((prev) => ({ ...prev, "section-7": sec7 }));
-                          }}
-                          className="w-full rounded-xl border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-slate-800 outline-none focus:border-[#1a5d9c]"
-                        />
+                        </label>
+                        <p className="text-[11px] text-slate-500 mt-0.5">
+                          Select multiple images from Gallery (images only) or upload from your device. Reorder photos anytime.
+                        </p>
                       </div>
 
-                      <div className="flex items-center justify-between gap-2 mt-3 pt-2 border-t border-slate-200/60">
-                        <div className="flex items-center gap-2">
-                          {onOpenGalleryPicker && (
-                            <button
-                              type="button"
-                              onClick={() => {
-                                onOpenGalleryPicker((url) => {
-                                  const sec7 = [...(homeObj["section-7"] || [{}])];
-                                  const cards = [...(sec7[0].cardItem || [])];
-                                  cards[cardIdx] = { ...cards[cardIdx], fileUrl: url };
-                                  sec7[0] = { ...sec7[0], cardItem: cards };
-                                  updateHome((prev) => ({ ...prev, "section-7": sec7 }));
-                                }, "Pick Photo from Gallery");
-                              }}
-                              className="flex items-center gap-1 text-[11px] font-bold text-amber-700 hover:text-amber-900 cursor-pointer"
-                              title="Select existing photo from Cloudinary Gallery"
-                            >
-                              <ImageIcon size={13} className="text-amber-600" /> Gallery
-                            </button>
-                          )}
+                      <div className="flex flex-wrap items-center gap-2 shrink-0">
+                        <label className="inline-flex items-center justify-center gap-1.5 rounded-xl bg-[#1a5d9c] px-3.5 py-2 text-xs font-bold text-white hover:bg-[#102a4c] transition cursor-pointer shadow-2xs">
+                          {sec7Uploading ? <Loader2 size={14} className="animate-spin" /> : <UploadCloud size={14} />}
+                          <span>{sec7Uploading ? "Uploading…" : "Upload Image(s)"}</span>
+                          <input
+                            type="file"
+                            accept="image/*"
+                            multiple
+                            disabled={sec7Uploading}
+                            className="hidden"
+                            onChange={async (e) => {
+                              const picked = Array.from(e.target.files || []);
+                              e.target.value = "";
+                              if (picked.length === 0) return;
 
-                          <label className="flex cursor-pointer items-center gap-1.5 text-[11px] font-bold text-[#1a5d9c] hover:underline">
-                            <UploadCloud size={14} /> Change Photo
-                            <input
-                              type="file"
-                              accept="image/*"
-                              onChange={async (e) => {
-                                const file = e.target.files?.[0];
-                                if (file) {
+                              const { validFiles, error } = validateMultiImageSelection(picked, {
+                                contextLabel: "Student Life",
+                              });
+                              if (validFiles.length === 0) {
+                                setSec7UploadError(error || "Invalid image selection.");
+                                return;
+                              }
+                              setSec7UploadError(error || "");
+
+                              setSec7Uploading(true);
+                              try {
+                                const uploadedUrls: string[] = [];
+                                const titlesByUrl: Record<string, string> = {};
+                                for (const file of validFiles) {
                                   const url = await uploadImage(file);
                                   if (url) {
-                                    const sec7 = [...(homeObj["section-7"] || [{}])];
-                                    const cards = [...(sec7[0].cardItem || [])];
-                                    cards[cardIdx] = { ...cards[cardIdx], fileUrl: url };
-                                    sec7[0] = { ...sec7[0], cardItem: cards };
-                                    updateHome((prev) => ({ ...prev, "section-7": sec7 }));
+                                    uploadedUrls.push(url);
+                                    titlesByUrl[url.trim()] =
+                                      file.name
+                                        .replace(/\.[^/.]+$/, "")
+                                        .replace(/[-_]/g, " ")
+                                        .trim() || "Gallery Photo";
                                   }
                                 }
-                              }}
-                              className="hidden"
-                            />
-                          </label>
-                        </div>
+                                if (uploadedUrls.length > 0) {
+                                  appendSec7Images(uploadedUrls, titlesByUrl);
+                                }
+                              } finally {
+                                setSec7Uploading(false);
+                              }
+                            }}
+                          />
+                        </label>
 
                         <button
                           type="button"
                           onClick={() => {
-                            const sec7 = [...(homeObj["section-7"] || [{}])];
-                            const cards = (sec7[0].cardItem || []).filter((_: any, idx: number) => idx !== cardIdx);
-                            sec7[0] = { ...sec7[0], cardItem: cards };
-                            updateHome((prev) => ({ ...prev, "section-7": sec7 }));
+                            setSec7ReplaceIdx(null);
+                            setIsSec7GalleryOpen(true);
                           }}
-                          className="flex items-center gap-1 rounded-lg px-2 py-1 text-[11px] font-bold text-rose-600 hover:bg-rose-50 transition-colors"
-                          title="Delete photo"
+                          className="inline-flex items-center justify-center gap-1.5 rounded-xl border border-amber-300 bg-amber-50 px-3.5 py-2 text-xs font-bold text-amber-900 hover:bg-amber-100 transition cursor-pointer shadow-2xs"
                         >
-                          <Trash2 size={13} /> Remove
+                          <ImageIcon size={14} className="text-amber-600" />
+                          <span>Select Images from Gallery</span>
                         </button>
+
+                        {cardsList.length > 0 && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              if (cardsList.length === 1 || window.confirm(`Remove all ${cardsList.length} Student Life photos?`)) {
+                                const sec7 = [...(homeObj["section-7"] || [{}])];
+                                sec7[0] = { ...sec7[0], cardItem: [] };
+                                updateHome((prev) => ({ ...prev, "section-7": sec7 }));
+                              }
+                            }}
+                            className="inline-flex items-center justify-center gap-1 rounded-xl border border-rose-200 bg-rose-50 px-3 py-2 text-xs font-bold text-rose-700 hover:bg-rose-100 transition cursor-pointer shadow-2xs"
+                            title="Clear all selected photos"
+                          >
+                            <Trash2 size={13} />
+                            <span className="hidden sm:inline">Clear All</span>
+                          </button>
+                        )}
                       </div>
                     </div>
-                  ))}
-                </div>
-              )}
-            </div>
+
+                    {sec7UploadError && (
+                      <div className="rounded-xl bg-red-50 p-2.5 text-xs font-semibold text-red-700 flex items-center justify-between">
+                        <span>{sec7UploadError}</span>
+                        <button type="button" onClick={() => setSec7UploadError("")} className="text-red-500 hover:text-red-700">
+                          <X size={14} />
+                        </button>
+                      </div>
+                    )}
+
+                    {cardsList.length === 0 ? (
+                      <div className="flex flex-col items-center justify-center rounded-2xl border-2 border-dashed border-slate-300 bg-white/80 px-4 py-8 text-center">
+                        <div className="grid size-12 place-items-center rounded-2xl bg-blue-50 text-[#1a5d9c] mb-2.5 border border-blue-100">
+                          <ImageIcon size={22} />
+                        </div>
+                        <p className="text-xs font-bold text-slate-700">No Student Life images selected yet</p>
+                        <p className="text-[11px] text-slate-500 mt-1 max-w-md">
+                          Click &ldquo;Select Images from Gallery&rdquo; to pick one or multiple showcase photos, or upload directly from your device.
+                        </p>
+                      </div>
+                    ) : (
+                      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
+                        {cardsList.map((card, cardIdx) => {
+                          const resolved = card.fileUrl ? getAssetUrl(card.fileUrl) || card.fileUrl : "";
+                          return (
+                            <div
+                              key={`sec7-card-${cardIdx}`}
+                              className="group relative flex flex-col overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-2xs hover:border-blue-300 hover:shadow-md transition-all"
+                            >
+                              <div className="relative aspect-[4/3] w-full bg-slate-950 flex items-center justify-center overflow-hidden p-1.5">
+                                {resolved ? (
+                                  <>
+                                    {/* eslint-disable-next-line @next/next/no-img-element */}
+                                    <img
+                                      src={resolved}
+                                      alt=""
+                                      aria-hidden="true"
+                                      className="pointer-events-none absolute inset-0 h-full w-full object-cover scale-110 blur-xl opacity-35"
+                                    />
+                                    {/* eslint-disable-next-line @next/next/no-img-element */}
+                                    <img
+                                      src={resolved}
+                                      alt={card.title || card.heading || `Student Life ${cardIdx + 1}`}
+                                      onError={(e) => {
+                                        e.currentTarget.onerror = null;
+                                        e.currentTarget.src = "/assets/Settings/Home/hero-campus.png";
+                                      }}
+                                      className="relative z-[1] h-full w-full object-contain transition-transform duration-300 group-hover:scale-[1.03]"
+                                    />
+                                  </>
+                                ) : (
+                                  <div className="flex h-full w-full items-center justify-center text-xs text-slate-400">
+                                    No image
+                                  </div>
+                                )}
+                                <span
+                                  className={`absolute top-2 left-2 z-[2] rounded-full px-2.5 py-0.5 text-[10px] font-extrabold shadow-md ${
+                                    cardIdx === 0
+                                      ? "bg-amber-400 text-slate-950"
+                                      : "bg-slate-900/85 text-white border border-white/20"
+                                  }`}
+                                >
+                                  {cardIdx === 0 ? "Photo 1 (First)" : `Photo ${cardIdx + 1}`}
+                                </span>
+                              </div>
+
+                              <div className="p-2.5 border-t border-slate-100 bg-white">
+                                <input
+                                  type="text"
+                                  placeholder="Image Caption / Title"
+                                  value={card.title || card.heading || ""}
+                                  onChange={(e) => {
+                                    const sec7 = [...(homeObj["section-7"] || [{}])];
+                                    const cards = [...(sec7[0].cardItem || [])];
+                                    cards[cardIdx] = { ...cards[cardIdx], title: e.target.value };
+                                    sec7[0] = { ...sec7[0], cardItem: cards };
+                                    updateHome((prev) => ({ ...prev, "section-7": sec7 }));
+                                  }}
+                                  className="w-full rounded-xl border border-slate-200 bg-slate-50/50 px-3 py-1.5 text-xs font-semibold text-slate-800 outline-none focus:border-[#1a5d9c] focus:bg-white"
+                                />
+                              </div>
+
+                              <div className="flex items-center justify-between gap-1 border-t border-slate-100 bg-slate-50/80 px-2.5 py-2">
+                                <div className="flex items-center gap-1">
+                                  <button
+                                    type="button"
+                                    disabled={cardIdx === 0}
+                                    onClick={() => moveSec7Card(cardIdx, cardIdx - 1)}
+                                    className="grid size-7 place-items-center rounded-lg border border-slate-200 bg-white text-slate-600 hover:bg-blue-50 hover:text-[#1a5d9c] disabled:opacity-35 disabled:cursor-not-allowed transition cursor-pointer"
+                                    title="Move Earlier"
+                                  >
+                                    <ArrowLeft size={13} />
+                                  </button>
+                                  <button
+                                    type="button"
+                                    disabled={cardIdx === cardsList.length - 1}
+                                    onClick={() => moveSec7Card(cardIdx, cardIdx + 1)}
+                                    className="grid size-7 place-items-center rounded-lg border border-slate-200 bg-white text-slate-600 hover:bg-blue-50 hover:text-[#1a5d9c] disabled:opacity-35 disabled:cursor-not-allowed transition cursor-pointer"
+                                    title="Move Later"
+                                  >
+                                    <ArrowRight size={13} />
+                                  </button>
+                                  <label
+                                    className="inline-flex items-center gap-1 rounded-lg border border-blue-200 bg-white px-2 py-1 text-[10px] font-bold text-[#1a5d9c] hover:bg-blue-50 transition cursor-pointer"
+                                    title="Upload replacement image"
+                                  >
+                                    <UploadCloud size={12} />
+                                    <span>Upload</span>
+                                    <input
+                                      type="file"
+                                      accept="image/*"
+                                      disabled={sec7Uploading}
+                                      onChange={async (e) => {
+                                        const file = e.target.files?.[0];
+                                        e.target.value = "";
+                                        if (!file) return;
+                                        const { validFiles, error } = validateMultiImageSelection([file], {
+                                          contextLabel: "Student Life",
+                                        });
+                                        if (validFiles.length === 0) {
+                                          setSec7UploadError(error || "Invalid image selection.");
+                                          return;
+                                        }
+                                        setSec7UploadError("");
+                                        setSec7Uploading(true);
+                                        try {
+                                          const url = await uploadImage(validFiles[0]);
+                                          if (url) {
+                                            replaceSec7CardImage(cardIdx, url);
+                                          }
+                                        } finally {
+                                          setSec7Uploading(false);
+                                        }
+                                      }}
+                                      className="hidden"
+                                    />
+                                  </label>
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      setSec7ReplaceIdx(cardIdx);
+                                      setIsSec7GalleryOpen(true);
+                                    }}
+                                    className="inline-flex items-center gap-1 rounded-lg border border-amber-300 bg-amber-50 px-2 py-1 text-[10px] font-bold text-amber-900 hover:bg-amber-100 transition cursor-pointer"
+                                    title="Pick replacement image from Gallery"
+                                  >
+                                    <ImageIcon size={12} className="text-amber-600" />
+                                    <span>Gallery</span>
+                                  </button>
+                                </div>
+
+                                <button
+                                  type="button"
+                                  onClick={() => removeSec7Card(cardIdx)}
+                                  className="inline-flex items-center gap-1 rounded-lg border border-rose-200 bg-white px-2 py-1 text-[10px] font-bold text-rose-600 hover:bg-rose-50 transition cursor-pointer"
+                                  title="Remove photo"
+                                >
+                                  <Trash2 size={12} />
+                                  <span>Remove</span>
+                                </button>
+                              </div>
+                            </div>
+                          );
+                        })}
+                      </div>
+                    )}
+                  </div>
+
+                  <CloudinaryGalleryModal
+                    isOpen={isSec7GalleryOpen}
+                    onClose={() => {
+                      setIsSec7GalleryOpen(false);
+                      setSec7ReplaceIdx(null);
+                    }}
+                    fileTypeFilter="image"
+                    multiSelect={sec7ReplaceIdx === null}
+                    existingUrls={sec7Images}
+                    onSelectImages={(urls) => {
+                      if (sec7ReplaceIdx !== null) {
+                        if (urls[0]) replaceSec7CardImage(sec7ReplaceIdx, urls[0]);
+                      } else {
+                        appendSec7Images(urls);
+                      }
+                      setIsSec7GalleryOpen(false);
+                      setSec7ReplaceIdx(null);
+                    }}
+                    onSelectImage={(url) => {
+                      if (sec7ReplaceIdx !== null) {
+                        replaceSec7CardImage(sec7ReplaceIdx, url);
+                      } else {
+                        appendSec7Images([url]);
+                      }
+                      setIsSec7GalleryOpen(false);
+                      setSec7ReplaceIdx(null);
+                    }}
+                    title={
+                      sec7ReplaceIdx !== null
+                        ? `Replace Photo #${sec7ReplaceIdx + 1} (Images Only)`
+                        : "Select Student Life Images (Images Only)"
+                    }
+                  />
+                </>
+              );
+            })()}
           </div>
         );
       })()}

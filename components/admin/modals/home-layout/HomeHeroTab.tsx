@@ -12,17 +12,17 @@ import {
   GripVertical,
   ArrowLeft,
   ArrowRight,
-  Images,
   Clock,
   Eye,
   EyeOff,
   Scissors,
   Loader2,
+  X,
 } from "lucide-react";
 import { CloudinaryGalleryModal } from "@/components/admin/CloudinaryGalleryModal";
 import { ImageStudioModal } from "@/components/admin/ImageStudioModal";
 import { imageUrl } from "@/lib/site-data";
-import { toCleanRelativeAssetPath } from "@/lib/utils";
+import { toCleanRelativeAssetPath, validateMultiImageSelection } from "@/lib/utils";
 
 function dataURLtoFile(dataurl: string, filename: string): File {
   const arr = dataurl.split(",");
@@ -39,7 +39,9 @@ function dataURLtoFile(dataurl: string, filename: string): File {
 interface HomeHeroTabProps {
   homeObj: any;
   updateHome: (updater: (prev: any) => any) => void;
-  uploadImage: (file: File) => Promise<string>;
+  uploadImage: (file: File, eventType?: string) => Promise<string>;
+  uploading?: boolean;
+  onUploadError?: (msg: string) => void;
 }
 
 const PRESET_COLORS = [
@@ -51,7 +53,13 @@ const PRESET_COLORS = [
   { name: "Burgundy", value: "#4c0519" },
 ];
 
-export function HomeHeroTab({ homeObj, updateHome, uploadImage }: HomeHeroTabProps) {
+export function HomeHeroTab({
+  homeObj,
+  updateHome,
+  uploadImage,
+  uploading = false,
+  onUploadError,
+}: HomeHeroTabProps) {
   const [isGalleryOpen, setIsGalleryOpen] = useState<boolean>(false);
   const [galleryMode, setGalleryMode] = useState<"add" | "replace">("add");
   const [draggedIdx, setDraggedIdx] = useState<number | null>(null);
@@ -64,6 +72,10 @@ export function HomeHeroTab({ homeObj, updateHome, uploadImage }: HomeHeroTabPro
     originalFile?: File;
   } | null>(null);
   const [isUploadingCropped, setIsUploadingCropped] = useState<boolean>(false);
+  const [localUploading, setLocalUploading] = useState<boolean>(false);
+  const [localError, setLocalError] = useState<string>("");
+
+  const isAnyUploading = uploading || localUploading || isUploadingCropped;
 
   const heroObj = homeObj.hero || {};
   const content = heroObj.content?.[0] || {};
@@ -179,39 +191,103 @@ export function HomeHeroTab({ homeObj, updateHome, uploadImage }: HomeHeroTabPro
     updateSlidesList(updated);
   };
 
-  const addNewSlide = (bannerUrl: string, extraProps: Record<string, any> = {}) => {
-    const cleanBanner = bannerUrl?.trim() || "";
-    const newSlide = {
-      bannerUrl: cleanBanner,
-      title: "",
-      h1: "",
-      h2: "",
-      description: "",
-      enableOverlay: true,
-      showText: true,
-      overlayColor: "#0a192f",
-      overlayOpacity: 0.6,
-      objectPosition: "center center",
-      objectFit: "cover",
-      ...extraProps,
-    };
-    const updated = [...slides, newSlide];
+  const createSlideObj = (bannerUrl: string, extraProps: Record<string, any> = {}) => ({
+    bannerUrl: bannerUrl?.trim() || "",
+    title: "",
+    h1: "",
+    h2: "",
+    description: "",
+    enableOverlay: true,
+    showText: true,
+    overlayColor: "#0a192f",
+    overlayOpacity: 0.6,
+    objectPosition: "center center",
+    objectFit: "cover",
+    ...extraProps,
+  });
+
+  const appendHeroSlides = (urlsToAdd: string[]) => {
+    const cleaned = urlsToAdd
+      .filter((u): u is string => typeof u === "string" && u.trim().length > 0)
+      .map((u) => u.trim());
+    if (cleaned.length === 0) return;
+
+    const hasOnlyEmptyPlaceholder = slides.length === 1 && !slides[0]?.bannerUrl?.trim();
+    if (hasOnlyEmptyPlaceholder) {
+      const updated = cleaned.map((url, i) =>
+        i === 0 ? { ...slides[0], bannerUrl: url } : createSlideObj(url),
+      );
+      updateSlidesList(updated);
+      setSelectedSlideIdx(0);
+      return;
+    }
+
+    const existingSet = new Set(slides.map((s) => s.bannerUrl?.trim()).filter(Boolean));
+    const newUrls = cleaned.filter((u) => !existingSet.has(u));
+    if (newUrls.length === 0) return;
+
+    const updated = [...slides, ...newUrls.map((url) => createSlideObj(url))];
     updateSlidesList(updated);
     setSelectedSlideIdx(updated.length - 1);
   };
 
-  const handleFileUpload = (e: React.ChangeEvent<HTMLInputElement>, replaceSlideIdx?: number) => {
-    const file = e.target.files?.[0];
-    if (!file) return;
-    const previewUrl = URL.createObjectURL(file);
-    setStudioTarget({
-      src: previewUrl,
-      isNewUpload: replaceSlideIdx === undefined,
-      slideIndex: replaceSlideIdx,
-      originalFile: file,
-    });
-    setIsStudioOpen(true);
+  const addNewSlide = (bannerUrl: string, extraProps: Record<string, any> = {}) => {
+    const cleanBanner = bannerUrl?.trim() || "";
+    const hasOnlyEmptyPlaceholder = slides.length === 1 && !slides[0]?.bannerUrl?.trim();
+    if (hasOnlyEmptyPlaceholder && cleanBanner) {
+      const updated = [{ ...slides[0], bannerUrl: cleanBanner, ...extraProps }];
+      updateSlidesList(updated);
+      setSelectedSlideIdx(0);
+      return;
+    }
+    const updated = [...slides, createSlideObj(cleanBanner, extraProps)];
+    updateSlidesList(updated);
+    setSelectedSlideIdx(updated.length - 1);
+  };
+
+  const reportUploadError = (msg: string) => {
+    setLocalError(msg);
+    onUploadError?.(msg);
+  };
+
+  const handleFileUpload = async (e: React.ChangeEvent<HTMLInputElement>, replaceSlideIdx?: number) => {
+    const picked = Array.from(e.target.files || []);
     e.target.value = "";
+    if (picked.length === 0) return;
+
+    const filesToValidate = typeof replaceSlideIdx === "number" ? [picked[0]] : picked;
+    const { validFiles, error } = validateMultiImageSelection(filesToValidate, {
+      contextLabel: "Hero Poster",
+    });
+    if (validFiles.length === 0) {
+      reportUploadError(error || "Invalid image selection.");
+      return;
+    }
+    reportUploadError(error || "");
+
+    setLocalUploading(true);
+    try {
+      if (typeof replaceSlideIdx === "number") {
+        const url = await uploadImage(validFiles[0], "Others");
+        if (url) {
+          const updated = [...slides];
+          updated[replaceSlideIdx] = { ...updated[replaceSlideIdx], bannerUrl: url.trim() };
+          updateSlidesList(updated);
+        }
+        return;
+      }
+
+      const uploadedUrls: string[] = [];
+      for (const file of validFiles) {
+        const url = await uploadImage(file, "Others");
+        if (url) uploadedUrls.push(url);
+      }
+      if (uploadedUrls.length > 0) {
+        appendHeroSlides(uploadedUrls);
+      }
+    } finally {
+      setLocalUploading(false);
+    }
   };
 
   const openStudioForSlide = (idx: number) => {
@@ -342,19 +418,34 @@ export function HomeHeroTab({ homeObj, updateHome, uploadImage }: HomeHeroTabPro
         </div>
 
         {/* Banner Slides List & Drag/Drop Reorder */}
-        <div className="space-y-3">
-          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-            <label className="text-xs font-bold text-slate-700 flex items-center gap-2">
-              <ImageIcon size={15} className="text-[#1a5d9c]" /> Hero Banner Slides ({slides.length})
-              <span className="text-[10px] text-slate-400 font-normal">(Drag cards to reorder positions)</span>
-            </label>
+        <div className="space-y-3.5 pt-1">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
+            <div>
+              <label className="text-xs font-bold text-[#102a4c] flex items-center gap-2">
+                <ImageIcon size={15} className="text-[#1a5d9c]" />
+                <span>Hero Poster Images (Multiple Slides)</span>
+                <span className="rounded-full bg-blue-100 border border-blue-200 px-2.5 py-0.5 text-[10px] font-extrabold text-[#1a5d9c]">
+                  {slides.filter((s) => s.bannerUrl?.trim()).length} {slides.filter((s) => s.bannerUrl?.trim()).length === 1 ? "Slide" : "Slides"}
+                </span>
+              </label>
+              <p className="text-[11px] text-slate-500 mt-0.5">
+                Select multiple images from Gallery (images only) or upload from your device. Drag or reorder slides anytime.
+              </p>
+            </div>
 
-            <div className="flex items-center gap-2">
-              {isUploadingCropped && (
-                <div className="inline-flex items-center gap-1.5 rounded-xl bg-blue-50 border border-blue-200 px-3 py-1.5 text-xs font-bold text-blue-700 animate-pulse">
-                  <Loader2 size={13} className="animate-spin" /> Uploading Slide Image…
-                </div>
-              )}
+            <div className="flex flex-wrap items-center gap-2 shrink-0">
+              <label className="inline-flex items-center justify-center gap-1.5 rounded-xl bg-[#1a5d9c] px-3.5 py-2 text-xs font-bold text-white hover:bg-[#102a4c] transition cursor-pointer shadow-2xs">
+                {isAnyUploading ? <Loader2 size={14} className="animate-spin" /> : <UploadCloud size={14} />}
+                <span>{isAnyUploading ? "Uploading…" : "Upload Image(s)"}</span>
+                <input
+                  type="file"
+                  accept="image/*"
+                  multiple
+                  disabled={isAnyUploading}
+                  onChange={(e) => void handleFileUpload(e)}
+                  className="hidden"
+                />
+              </label>
 
               <button
                 type="button"
@@ -362,25 +453,42 @@ export function HomeHeroTab({ homeObj, updateHome, uploadImage }: HomeHeroTabPro
                   setGalleryMode("add");
                   setIsGalleryOpen(true);
                 }}
-                className="inline-flex items-center gap-1.5 rounded-xl border border-slate-300 bg-white px-3 py-1.5 text-xs font-bold text-slate-700 shadow-2xs hover:bg-slate-50 hover:border-slate-400 transition cursor-pointer"
+                className="inline-flex items-center justify-center gap-1.5 rounded-xl border border-amber-300 bg-amber-50 px-3.5 py-2 text-xs font-bold text-amber-900 hover:bg-amber-100 transition cursor-pointer shadow-2xs"
               >
-                <Images size={15} className="text-[#1a5d9c]" /> Choose from Gallery
+                <ImageIcon size={14} className="text-amber-600" />
+                <span>Select Images from Gallery</span>
               </button>
 
-              <label className="inline-flex cursor-pointer items-center gap-1.5 rounded-xl bg-[#1a5d9c] px-3.5 py-1.5 text-xs font-bold text-white shadow-xs hover:bg-[#102a4c] transition">
-                <UploadCloud size={14} /> Upload Slide Image
-                <input
-                  type="file"
-                  accept="image/*"
-                  onChange={(e) => handleFileUpload(e)}
-                  className="hidden"
-                />
-              </label>
+              {slides.length > 1 && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (window.confirm(`Keep only Slide #1 and remove the other ${slides.length - 1} slide(s)?`)) {
+                      updateSlidesList([slides[0]]);
+                      setSelectedSlideIdx(0);
+                    }
+                  }}
+                  className="inline-flex items-center justify-center gap-1 rounded-xl border border-rose-200 bg-rose-50 px-3 py-2 text-xs font-bold text-rose-700 hover:bg-rose-100 transition cursor-pointer shadow-2xs"
+                  title="Remove extra slides (keep Slide #1)"
+                >
+                  <Trash2 size={13} />
+                  <span className="hidden sm:inline">Clear Extra</span>
+                </button>
+              )}
             </div>
           </div>
 
+          {localError && !onUploadError && (
+            <div className="rounded-xl bg-red-50 p-2.5 text-xs font-semibold text-red-700 flex items-center justify-between">
+              <span>{localError}</span>
+              <button type="button" onClick={() => setLocalError("")} className="text-red-500 hover:text-red-700">
+                <X size={14} />
+              </button>
+            </div>
+          )}
+
           {/* Draggable Slides Grid */}
-          <div className="grid gap-3 sm:grid-cols-4">
+          <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-3">
             {slides.map((slide, idx) => {
               const isEditing = activeSlideIdx === idx;
               const isBeingDragged = draggedIdx === idx;
@@ -394,112 +502,134 @@ export function HomeHeroTab({ homeObj, updateHome, uploadImage }: HomeHeroTabPro
                   onDrop={(e) => handleDrop(e, idx)}
                   onDragEnd={() => setDraggedIdx(null)}
                   onClick={() => setSelectedSlideIdx(idx)}
-                  className={`group relative aspect-video overflow-hidden rounded-xl border-2 transition cursor-grab active:cursor-grabbing ${isBeingDragged ? "opacity-40 scale-95 border-amber-400" : ""
-                    } ${isEditing
+                  className={`group relative flex flex-col overflow-hidden rounded-2xl border-2 bg-white transition-all cursor-grab active:cursor-grabbing shadow-2xs ${
+                    isBeingDragged ? "opacity-40 scale-95 border-amber-400" : ""
+                  } ${
+                    isEditing
                       ? "border-[#1a5d9c] ring-2 ring-[#1a5d9c]/30 shadow-md"
-                      : "border-slate-200 hover:border-slate-400"
-                    }`}
+                      : "border-slate-200 hover:border-blue-300 hover:shadow-md"
+                  }`}
                 >
-                  {/* eslint-disable-next-line @next/next/no-img-element */}
-                  {slide.bannerUrl ? (
-                    <img
-                      src={imageUrl(slide.bannerUrl) || slide.bannerUrl}
-                      alt={`Slide ${idx + 1}`}
-                      className="size-full object-cover pointer-events-none"
-                      onError={(e) => {
-                        const target = e.currentTarget;
-                        if (!target.dataset.triedFallback) {
-                          target.dataset.triedFallback = "true";
-                          target.src = "/assets/Settings/Home/hero-campus.png";
-                        }
-                      }}
-                    />
-                  ) : (
-                    <div className="size-full bg-slate-800 flex flex-col items-center justify-center gap-1 text-slate-400 p-2 text-center pointer-events-none">
-                      <ImageIcon className="size-6 text-slate-500 opacity-60" />
-                      <span className="text-[11px] font-medium text-slate-400">No Image Selected</span>
-                    </div>
-                  )}
+                  <div className="relative aspect-[4/3] w-full bg-slate-950 flex items-center justify-center overflow-hidden p-1.5">
+                    {slide.bannerUrl ? (
+                      <>
+                        {/* eslint-disable-next-line @next/next/no-img-element */}
+                        <img
+                          src={imageUrl(slide.bannerUrl) || slide.bannerUrl}
+                          alt=""
+                          aria-hidden="true"
+                          className="pointer-events-none absolute inset-0 h-full w-full object-cover scale-110 blur-xl opacity-35"
+                        />
+                        {/* eslint-disable-next-line @next/next/no-img-element */}
+                        <img
+                          src={imageUrl(slide.bannerUrl) || slide.bannerUrl}
+                          alt={`Slide ${idx + 1}`}
+                          className="relative z-[1] h-full w-full object-contain pointer-events-none transition-transform duration-300 group-hover:scale-[1.03]"
+                          onError={(e) => {
+                            const target = e.currentTarget;
+                            if (!target.dataset.triedFallback) {
+                              target.dataset.triedFallback = "true";
+                              target.src = "/assets/Settings/Home/hero-campus.png";
+                            }
+                          }}
+                        />
+                      </>
+                    ) : (
+                      <div className="size-full bg-slate-900 flex flex-col items-center justify-center gap-1 text-slate-400 p-2 text-center pointer-events-none">
+                        <ImageIcon className="size-6 text-slate-500 opacity-60" />
+                        <span className="text-[11px] font-medium text-slate-400">No Image Selected</span>
+                      </div>
+                    )}
 
-                  {/* Top Bar Badges & Actions */}
-                  <div className="absolute top-1.5 inset-x-1.5 z-20 flex items-center justify-between pointer-events-none">
-                    {/* Left: Drag Handle & Index Badge */}
-                    <div className="flex items-center gap-1 rounded-md bg-black/80 px-1.5 py-0.5 text-[10px] font-bold text-white backdrop-blur-xs shadow-xs">
-                      <GripVertical size={12} className="text-slate-300" />
-                      <span>#{idx + 1}</span>
-                    </div>
+                    {/* Top Left: Index Badge */}
+                    <span
+                      className={`absolute top-2 left-2 z-[2] inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-[10px] font-extrabold shadow-md ${
+                        idx === 0
+                          ? "bg-amber-400 text-slate-950"
+                          : "bg-slate-900/85 text-white border border-white/20"
+                      }`}
+                    >
+                      <GripVertical size={10} />
+                      <span>{idx === 0 ? "Slide 1 (First)" : `Slide ${idx + 1}`}</span>
+                    </span>
 
-                    {/* Right: Overlay Status & Actions Box */}
-                    <div className="flex items-center gap-1 pointer-events-auto">
+                    {/* Top Right: Overlay Status */}
+                    <div className="absolute top-2 right-2 z-[2]">
                       {slide.enableOverlay !== false ? (
-                        <span className="rounded-md bg-[#1a5d9c]/90 px-1.5 py-0.5 text-[9px] font-bold text-white backdrop-blur-xs shadow-xs">
+                        <span className="rounded-full bg-[#1a5d9c]/90 px-2 py-0.5 text-[9px] font-bold text-white backdrop-blur-xs shadow-xs">
                           Overlay ({Math.round((slide.overlayOpacity ?? 0.6) * 100)}%)
                         </span>
                       ) : (
-                        <span className="rounded-md bg-emerald-600/90 px-1.5 py-0.5 text-[9px] font-bold text-white backdrop-blur-xs shadow-xs">
+                        <span className="rounded-full bg-emerald-600/90 px-2 py-0.5 text-[9px] font-bold text-white backdrop-blur-xs shadow-xs">
                           Clean
                         </span>
                       )}
+                    </div>
 
-                      <button
-                        type="button"
-                        title="Crop & Select Visible Portion"
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          openStudioForSlide(idx);
-                        }}
-                        className="flex items-center justify-center rounded-md bg-blue-600 text-white p-1 hover:bg-blue-700 shadow-md transition cursor-pointer"
-                      >
-                        <Scissors size={12} />
-                      </button>
-
-                      <button
-                        type="button"
-                        title="Delete This Slide"
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          removeSlide(idx);
-                        }}
-                        className="flex items-center justify-center rounded-md bg-red-600 text-white p-1 hover:bg-red-700 shadow-md transition cursor-pointer"
-                      >
-                        <Trash2 size={12} />
-                      </button>
+                    {/* Bottom Overlay Title */}
+                    <div
+                      className={`absolute inset-x-0 bottom-0 z-[2] px-2 py-1 text-[10px] font-bold text-white truncate text-center backdrop-blur-xs ${
+                        isEditing ? "bg-[#1a5d9c]/90" : "bg-black/70"
+                      }`}
+                    >
+                      {isEditing ? "Currently Editing" : slide.h1 || `Slide ${idx + 1}`}
                     </div>
                   </div>
 
-                  {/* Move Left / Right Controls on Hover */}
-                  <div className="absolute inset-x-0 top-1/2 -translate-y-1/2 z-20 flex justify-between px-1 opacity-0 group-hover:opacity-100 transition pointer-events-auto">
-                    <button
-                      type="button"
-                      disabled={idx === 0}
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        moveSlideOrder(idx, idx - 1);
-                      }}
-                      className="rounded-full bg-black/75 p-1 text-white hover:bg-black disabled:opacity-30 disabled:cursor-not-allowed cursor-pointer"
-                      title="Move Left"
-                    >
-                      <ArrowLeft size={13} />
-                    </button>
+                  {/* Card Action Buttons Bar (Matches Pop-Up Banner) */}
+                  <div className="flex items-center justify-between gap-1 border-t border-slate-100 bg-slate-50/80 px-2.5 py-2">
+                    <div className="flex items-center gap-1">
+                      <button
+                        type="button"
+                        disabled={idx === 0}
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          moveSlideOrder(idx, idx - 1);
+                        }}
+                        className="grid size-7 place-items-center rounded-lg border border-slate-200 bg-white text-slate-600 hover:bg-blue-50 hover:text-[#1a5d9c] disabled:opacity-35 disabled:cursor-not-allowed transition cursor-pointer"
+                        title="Move Earlier"
+                      >
+                        <ArrowLeft size={13} />
+                      </button>
+                      <button
+                        type="button"
+                        disabled={idx === slides.length - 1}
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          moveSlideOrder(idx, idx + 1);
+                        }}
+                        className="grid size-7 place-items-center rounded-lg border border-slate-200 bg-white text-slate-600 hover:bg-blue-50 hover:text-[#1a5d9c] disabled:opacity-35 disabled:cursor-not-allowed transition cursor-pointer"
+                        title="Move Later"
+                      >
+                        <ArrowRight size={13} />
+                      </button>
+                      {slide.bannerUrl && (
+                        <button
+                          type="button"
+                          title="Crop & Reframe Poster"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            openStudioForSlide(idx);
+                          }}
+                          className="grid size-7 place-items-center rounded-lg border border-blue-200 bg-white text-[#1a5d9c] hover:bg-blue-50 transition cursor-pointer"
+                        >
+                          <Scissors size={12} />
+                        </button>
+                      )}
+                    </div>
 
                     <button
                       type="button"
-                      disabled={idx === slides.length - 1}
                       onClick={(e) => {
                         e.stopPropagation();
-                        moveSlideOrder(idx, idx + 1);
+                        removeSlide(idx);
                       }}
-                      className="rounded-full bg-black/75 p-1 text-white hover:bg-black disabled:opacity-30 disabled:cursor-not-allowed cursor-pointer"
-                      title="Move Right"
+                      className="inline-flex items-center gap-1 rounded-lg border border-rose-200 bg-white px-2 py-1 text-[10px] font-bold text-rose-600 hover:bg-rose-50 transition cursor-pointer"
+                      title="Remove slide"
                     >
-                      <ArrowRight size={13} />
+                      <Trash2 size={12} />
+                      <span>Remove</span>
                     </button>
-                  </div>
-
-                  {/* Bottom Footer Title Bar */}
-                  <div className={`absolute inset-x-0 bottom-0 z-20 px-2 py-1 text-[10px] font-bold text-white truncate text-center backdrop-blur-xs ${isEditing ? "bg-[#1a5d9c]/90" : "bg-black/75"
-                    }`}>
-                    {isEditing ? "Currently Editing" : slide.h1 || `Slide ${idx + 1}`}
                   </div>
                 </div>
               );
@@ -533,26 +663,29 @@ export function HomeHeroTab({ homeObj, updateHome, uploadImage }: HomeHeroTabPro
             <div className="sm:col-span-2">
               <div className="flex flex-wrap items-center justify-between gap-2 mb-1.5">
                 <label className="text-[11px] font-bold text-slate-600">Slide Banner Image URL</label>
-                <div className="flex items-center gap-1.5">
+                <div className="flex flex-wrap items-center gap-2">
+                  <label className="inline-flex cursor-pointer items-center justify-center gap-1.5 rounded-xl bg-[#1a5d9c] px-3 py-1.5 text-xs font-bold text-white hover:bg-[#102a4c] transition shadow-2xs">
+                    {isAnyUploading ? <Loader2 size={13} className="animate-spin" /> : <UploadCloud size={13} />}
+                    <span>{isAnyUploading ? "Uploading…" : "Replace Image"}</span>
+                    <input
+                      type="file"
+                      accept="image/*"
+                      disabled={isAnyUploading}
+                      onChange={(e) => void handleFileUpload(e, activeSlideIdx)}
+                      className="hidden"
+                    />
+                  </label>
                   <button
                     type="button"
                     onClick={() => {
                       setGalleryMode("replace");
                       setIsGalleryOpen(true);
                     }}
-                    className="inline-flex items-center gap-1 rounded-lg border border-slate-300 bg-white px-2.5 py-1 text-[11px] font-bold text-slate-700 hover:bg-slate-50 transition cursor-pointer"
+                    className="inline-flex items-center justify-center gap-1.5 rounded-xl border border-amber-300 bg-amber-50 px-3 py-1.5 text-xs font-bold text-amber-900 hover:bg-amber-100 transition cursor-pointer shadow-2xs"
                   >
-                    <Images size={12} className="text-[#1a5d9c]" /> Replace from Gallery
+                    <ImageIcon size={13} className="text-amber-600" />
+                    <span>Replace from Gallery</span>
                   </button>
-                  <label className="inline-flex cursor-pointer items-center gap-1 rounded-lg bg-[#1a5d9c] px-2.5 py-1 text-[11px] font-bold text-white hover:bg-[#102a4c] transition">
-                    <UploadCloud size={12} /> Replace Image
-                    <input
-                      type="file"
-                      accept="image/*"
-                      onChange={(e) => handleFileUpload(e, activeSlideIdx)}
-                      className="hidden"
-                    />
-                  </label>
                 </div>
               </div>
               <input
@@ -902,17 +1035,46 @@ export function HomeHeroTab({ homeObj, updateHome, uploadImage }: HomeHeroTabPro
         </div>
       </div>
 
-      {/* Cloudinary Gallery Modal */}
+      {/* Cloudinary Gallery Modal (Images Only + Multi-Select when adding slides) */}
       <CloudinaryGalleryModal
         isOpen={isGalleryOpen}
         onClose={() => setIsGalleryOpen(false)}
+        fileTypeFilter="image"
+        multiSelect={galleryMode === "add"}
+        existingUrls={slides.map((s) => s.bannerUrl).filter(Boolean)}
+        onSelectImages={async (urls) => {
+          const resolvedList: string[] = [];
+          for (const raw of urls) {
+            const selectedUrl = raw?.trim() || "";
+            if (!selectedUrl) continue;
+            if (selectedUrl.startsWith("data:")) {
+              try {
+                const file = dataURLtoFile(selectedUrl, `hero-poster-gallery-crop-${Date.now()}.webp`);
+                const uploaded = await uploadImage(file, "Others");
+                if (uploaded) resolvedList.push(uploaded);
+              } catch {
+                resolvedList.push(selectedUrl);
+              }
+            } else {
+              resolvedList.push(selectedUrl);
+            }
+          }
+          if (galleryMode === "replace") {
+            if (resolvedList[0]) {
+              updateCurrentSlideField("bannerUrl", resolvedList[0]);
+            }
+          } else {
+            appendHeroSlides(resolvedList);
+          }
+          setIsGalleryOpen(false);
+        }}
         onSelectImage={async (url) => {
           const selectedUrl = url?.trim() || "";
           let resolvedUrl = selectedUrl;
           if (selectedUrl.startsWith("data:")) {
             try {
               const file = dataURLtoFile(selectedUrl, `hero-poster-gallery-crop-${Date.now()}.webp`);
-              const uploaded = await uploadImage(file);
+              const uploaded = await uploadImage(file, "Others");
               if (uploaded) resolvedUrl = uploaded;
             } catch {
               resolvedUrl = selectedUrl;
@@ -921,14 +1083,14 @@ export function HomeHeroTab({ homeObj, updateHome, uploadImage }: HomeHeroTabPro
           if (galleryMode === "replace") {
             updateCurrentSlideField("bannerUrl", resolvedUrl);
           } else {
-            addNewSlide(resolvedUrl);
+            appendHeroSlides([resolvedUrl]);
           }
           setIsGalleryOpen(false);
         }}
         title={
           galleryMode === "replace"
-            ? `Replace Slide #${activeSlideIdx + 1} Image from Gallery`
-            : "Choose Hero Slide Image from Gallery"
+            ? `Replace Slide #${activeSlideIdx + 1} Image (Images Only)`
+            : "Select Hero Poster Images (Images Only)"
         }
       />
 

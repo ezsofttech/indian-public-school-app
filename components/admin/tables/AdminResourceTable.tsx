@@ -33,7 +33,7 @@ import {
   Building2,
   EyeOff,
 } from "lucide-react";
-import { CloudinaryGalleryModal } from "@/components/admin/CloudinaryGalleryModal";
+import { CloudinaryGalleryModal, getFileType } from "@/components/admin/CloudinaryGalleryModal";
 import { DEFAULT_LOGO, imageUrl, isBannerLogoUrl } from "@/lib/site-data";
 import { RecordItem, Resource, PaginationMeta, QueryParamsState } from "../types/admin.types";
 import { API_URL, resourcePath } from "../config/admin.config";
@@ -806,6 +806,14 @@ export function HeaderFooterSettingsCard({
     targetField: "logoUrl" | "badgeUrl" | "trustLogoUrl",
     file: File
   ) => {
+    const isImageFileUpload =
+      file.type.startsWith("image/") ||
+      /\.(jpg|jpeg|png|webp|gif|svg|bmp|ico|avif|tiff?|heic|heif)$/i.test(file.name);
+    if (!isImageFileUpload) {
+      setError("Only image files (JPG, PNG, WebP, GIF, SVG, etc.) are allowed.");
+      return;
+    }
+
     setUploadingSetting(targetField);
     setError("");
 
@@ -1792,7 +1800,20 @@ export function HeaderFooterSettingsCard({
         <CloudinaryGalleryModal
           isOpen={Boolean(galleryPickerField)}
           onClose={() => setGalleryPickerField(null)}
+          fileTypeFilter="image"
+          title={
+            galleryPickerField === "logoUrl"
+              ? "Select Primary Logo Image (Images Only)"
+              : galleryPickerField === "badgeUrl"
+                ? "Select Board Badge Image (Images Only)"
+                : "Select Trust Logo Image (Images Only)"
+          }
           onSelectImage={(url: string) => {
+            if (getFileType(url) !== "image") {
+              setError("Only image files (JPG, PNG, WebP, GIF, SVG, etc.) are allowed.");
+              setGalleryPickerField(null);
+              return;
+            }
             if (galleryPickerField === "logoUrl") setSiteLogo((p) => ({ ...p, logoUrl: url }));
             if (galleryPickerField === "badgeUrl") setCertifiedBoard((p) => ({ ...p, badgeUrl: url }));
             if (galleryPickerField === "trustLogoUrl") setTrustBoard((p) => ({ ...p, logoUrl: url }));
