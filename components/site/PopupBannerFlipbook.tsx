@@ -256,9 +256,10 @@ function PopupBannerFlipbookInner({
       onMouseLeave={() => setIsHovered(false)}
       className={`relative z-10 w-full ${forceStacked ? "max-w-[420px]" : "max-w-[1280px]"} max-h-[94dvh] flex flex-col items-center justify-between gap-2.5 sm:gap-3.5 my-auto select-none`}
     >
-      {/* Top Action Strip (Title + Enquire + Close/Skip) */}
-      <div className="w-full flex items-center justify-between gap-2 px-1 sm:px-2 shrink-0">
-        <div className="flex items-center gap-2 min-w-0">
+      {/* Top Action Strip (Centered Title + Enquire, Right Close Symbol) */}
+      <div className="w-full grid grid-cols-[2rem_1fr_2rem] sm:grid-cols-[2.25rem_1fr_2.25rem] items-center gap-2 px-1 sm:px-2 shrink-0">
+        <div aria-hidden="true" />
+        <div className="flex flex-wrap items-center justify-center gap-2 min-w-0">
           {config.title && (
             <span className="hidden sm:inline-flex items-center gap-2 rounded-full bg-slate-900/85 border border-white/15 px-3.5 py-1.5 text-xs font-extrabold text-white shadow-lg truncate max-w-[340px]">
               <i className="bi bi-book-half text-amber-400" />
@@ -279,7 +280,7 @@ function PopupBannerFlipbookInner({
           type="button"
           onClick={onClose}
           aria-label="Close"
-          className="grid size-8 sm:size-9 place-items-center rounded-full bg-white/95 hover:bg-white text-slate-900 shadow-xl border border-slate-200 transition hover:scale-105 active:scale-95 cursor-pointer shrink-0"
+          className="grid size-8 sm:size-9 place-items-center rounded-full bg-white/95 hover:bg-white text-slate-900 shadow-xl border border-slate-200 transition hover:scale-105 active:scale-95 cursor-pointer shrink-0 justify-self-end"
           title="Close"
         >
           <i className="bi bi-x-lg text-xs sm:text-sm" />
