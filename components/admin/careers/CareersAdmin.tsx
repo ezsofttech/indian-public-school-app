@@ -1002,7 +1002,7 @@ export function CareersAdmin({ apiUrl, token, onRefreshNotifications }: CareersA
                     type="button"
                     onClick={() => setIsGalleryOpen(true)}
                     className="px-3.5 py-2.5 bg-[#102a4c] text-[#f4bd4f] hover:bg-[#1a5d9c] hover:text-white transition-colors border border-slate-200 dark:border-slate-700 rounded-xl flex items-center gap-1.5 cursor-pointer font-bold shrink-0 shadow-xs text-xs"
-                    title="Select media from Cloudinary gallery"
+                    title="Select image from Cloudinary gallery"
                   >
                     <UploadCloud className="w-4 h-4" />
                     <span>Gallery</span>
@@ -1446,6 +1446,8 @@ export function CareersAdmin({ apiUrl, token, onRefreshNotifications }: CareersA
         <CloudinaryGalleryModal
           isOpen={isGalleryOpen}
           onClose={() => setIsGalleryOpen(false)}
+          fileTypeFilter="image"
+          title="Select Post / Category Image"
           onSelectImage={(url: string) => {
             setFormImage(url);
             setIsGalleryOpen(false);
