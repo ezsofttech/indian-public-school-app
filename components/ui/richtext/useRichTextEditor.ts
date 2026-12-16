@@ -256,11 +256,12 @@ export function useRichTextEditor({
         const iframe = iframeRef.current;
         if (!iframe) return;
 
+        let cleanupIframeWin: (() => void) | undefined;
+
         const timer = setTimeout(() => {
+            if (!iframe.isConnected) return;
             const doc = iframe.contentDocument || iframe.contentWindow?.document;
             if (!doc) return;
-
-            doc.designMode = "on";
 
             const htmlTemplate = `
         <!DOCTYPE html>
@@ -1064,17 +1065,6 @@ export function useRichTextEditor({
                 margin-bottom: 2px !important;
               }
             </style>
-            <script>
-              window.addEventListener('error', function(e) {
-                if (e.target && e.target.tagName === 'IMG') {
-                  var img = e.target;
-                  img.style.display = 'none';
-                  if (img.nextElementSibling && img.nextElementSibling.style) {
-                    img.nextElementSibling.style.display = 'flex';
-                  }
-                }
-              }, true);
-            </script>
           </head>
           <body>${valueOnTabSwitchRef.current || ""}</body>
         </html>
@@ -1084,8 +1074,28 @@ export function useRichTextEditor({
             doc.write(htmlTemplate);
             doc.close();
 
+            if (!doc.body) return;
+            doc.designMode = "on";
+
+            const win = doc.defaultView || iframe.contentWindow;
+            if (win) {
+                const handleImgError = (e: Event) => {
+                    const target = e.target as HTMLElement | null;
+                    if (target && target.tagName === "IMG") {
+                        const img = target as HTMLImageElement;
+                        img.style.display = "none";
+                        const next = img.nextElementSibling as HTMLElement | null;
+                        if (next && next.style) {
+                            next.style.display = "flex";
+                        }
+                    }
+                };
+                win.addEventListener("error", handleImgError, true);
+                cleanupIframeWin = () => win.removeEventListener("error", handleImgError, true);
+            }
+
             // Extract page background color if value was previously wrapped in wysiwyg-page-wrapper
-            const existingWrapper = doc.body.querySelector(".wysiwyg-page-wrapper") as HTMLElement;
+            const existingWrapper = doc.body.querySelector(".wysiwyg-page-wrapper") as HTMLElement | null;
             if (existingWrapper) {
                 if (existingWrapper.style.backgroundColor) {
                     doc.body.style.backgroundColor = existingWrapper.style.backgroundColor;
@@ -1984,7 +1994,10 @@ export function useRichTextEditor({
             doc.addEventListener("drop", handleDrop);
         }, 80);
 
-        return () => clearTimeout(timer);
+        return () => {
+            clearTimeout(timer);
+            cleanupIframeWin?.();
+        };
     }, [activeTab, placeholder]);
 
     const openStudioForTargetImage = (img?: HTMLImageElement | null) => {
@@ -2147,6 +2160,7 @@ export function useRichTextEditor({
     };
 
     const getCleanHtmlFromDoc = (d: Document): string => {
+        if (!d.body) return valueOnTabSwitchRef.current || "";
         const clone = d.body.cloneNode(true) as HTMLElement;
         clone.querySelectorAll(".wysiwyg-resize-handle, .wysiwyg-block-toolbar, .wysiwyg-drop-indicator").forEach((el) => el.remove());
         clone.querySelectorAll("figure.wysiwyg-img-container").forEach((fig) => {
@@ -2185,7 +2199,7 @@ export function useRichTextEditor({
         const iframe = iframeRef.current;
         if (!iframe) return;
         const doc = iframe.contentDocument || iframe.contentWindow?.document;
-        if (!doc) return;
+        if (!doc || !doc.body) return;
 
         const hasMediaOrElements = doc.body.querySelector("img, table, iframe, figure, div, section, blockquote, hr, svg, video, audio, h1, h2, h3, ul, ol, a") !== null;
         const textContent = doc.body.textContent?.replace(/\u8203|\u200B|\s/g, "") || "";
@@ -2625,7 +2639,7 @@ export function useRichTextEditor({
     const updatePageBgColor = (color: string) => {
         const iframe = iframeRef.current;
         const doc = iframe?.contentDocument || iframe?.contentWindow?.document;
-        if (doc) {
+        if (doc && doc.body) {
             if (color === "transparent") {
                 doc.body.style.backgroundColor = "transparent";
             } else {
